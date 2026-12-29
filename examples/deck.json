@@ -1,0 +1,39 @@
+{
+  "id": "sample",
+  "context": { "delivery": "screen-share" },
+  "slides": [
+    {
+      "id": "intro",
+      "width": 1920,
+      "height": 1080,
+      "background": { "color": "#ffffff" },
+      "context": { "archetype": "standard-content" },
+      "elements": [
+        {
+          "id": "title",
+          "type": "text",
+          "role": "title",
+          "bounds": { "x": 120, "y": 96, "width": 1680, "height": 100 },
+          "style": { "fontSize": 72, "fontFamily": "Arial", "lineHeight": 1.2, "color": "#111827" },
+          "content": { "text": "Quarterly results" }
+        },
+        {
+          "id": "body",
+          "type": "text",
+          "role": "body",
+          "bounds": { "x": 120, "y": 260, "width": 800, "height": 60 },
+          "style": { "fontSize": 40, "fontFamily": "Arial", "lineHeight": 1.2, "color": "#111827" },
+          "content": { "text": "Revenue grew twelve percent while costs stayed flat, so margins expanded in every region." }
+        },
+        {
+          "id": "source",
+          "type": "text",
+          "role": "source",
+          "bounds": { "x": 124, "y": 520, "width": 1200, "height": 40 },
+          "style": { "fontSize": 24, "fontFamily": "Arial", "lineHeight": 1.2, "color": "#9ca3af" },
+          "content": { "text": "Source: internal finance dashboard" }
+        }
+      ]
+    }
+  ]
+}
