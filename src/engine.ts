@@ -1,6 +1,6 @@
 import { findException, resolve } from "./config.ts";
 import { REFERENCE_WIDTH } from "./geometry.ts";
-import { InputError, normalize } from "./normalize.ts";
+import { InputError, normalize, normalizeConfig } from "./normalize.ts";
 import { allRules } from "./rules/index.ts";
 import type {
   AnalysisResult, Config, Diagnostic, Presentation, Rule, RuleContext, RuleRun, Severity, Slide,
@@ -12,6 +12,7 @@ const lesser = (a: Severity, b?: Severity) => (b && SEVERITY_ORDER.indexOf(b) > 
 
 /** Runs every applicable rule (spec §9.2 stages 1–3, 6–7, 10–11 for deterministic rules). */
 export async function analyze(input: unknown, config: Config = {}, rules: Rule[] = allRules): Promise<AnalysisResult> {
+  config = normalizeConfig(config);
   const presentation = normalize(input);
   const designSystem = { ...presentation.designSystem, ...config.designSystem };
   const delivery = config.context?.delivery ?? presentation.context?.delivery ?? "screen-share";

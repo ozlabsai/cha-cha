@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { analyze } from "./engine.ts";
 import { applyFixes } from "./fix.ts";
+import { normalizeConfig } from "./normalize.ts";
 import { formatTerminal } from "./report.ts";
-import type { Config } from "./types.ts";
 
 const USAGE = `usage:
   cha-cha check <deck.json> [--config cha-cha.json] [--slides id1,id2] [--format terminal|json] [--show-suppressed]
@@ -32,7 +32,7 @@ if (values.help || !file || !["check", "fix"].includes(cmd)) {
 
 try {
   const deck = JSON.parse(readFileSync(file, "utf8"));
-  const config: Config = values.config ? JSON.parse(readFileSync(values.config, "utf8")) : {};
+  const config = normalizeConfig(values.config ? JSON.parse(readFileSync(values.config, "utf8")) : {});
   if (values.slides) config.slides = values.slides.split(",");
 
   if (cmd === "fix") {
