@@ -182,10 +182,10 @@ const overlap: Rule = {
     const findings: Finding[] = [];
     items.forEach((a, i) => items.slice(i + 1).forEach((b) => {
       const key = a.cls + b.cls;
-      if (!OVERLAP_DEFECT[key] || lineage(a.e, b.e, s) || (a.e.groupId && a.e.groupId === b.e.groupId)) return;
-      const hit = intersection(a.box, b.box);
+      if (!OVERLAP_DEFECT[key]) return;
+      const hit = intersection(a.box, b.box); // cheap geometry first, lineage only for real collisions
       if (!hit || area(hit) < minArea || Math.min(hit.width, hit.height) < (key === "TS" ? card : minSide)) return;
-      if (!OVERLAP_DEFECT[key](a.box, b.box, eps, card)) return;
+      if ((a.e.groupId && a.e.groupId === b.e.groupId) || lineage(a.e, b.e, s) || !OVERLAP_DEFECT[key](a.box, b.box, eps, card)) return;
       const texts = [a, b].filter((x) => x.cls === "T");
       const basis = !texts.length ? "bounds" : texts.some((x) => x.basis === "estimate") ? "ink-estimate" : "ink-measured";
       findings.push({
@@ -221,13 +221,12 @@ const tangency: Rule = {
     const [abut, maxGap, gutter] = ["abut", "maxGap", "gutterTolerance"].map((k) => (options[k] as number) * scale);
     const els = eligible(s).filter((e) => ["image", "chart", "table"].includes(e.type) || (e.type === "shape" && painted(e)));
     const pairs = els.flatMap((a, i) => els.slice(i + 1).flatMap((b) => {
-      if (lineage(a, b, s)) return [];
       const { dx, dy } = gaps(a.bounds, b.bounds); // containment and diagonals fail both axis tests
       const axis = dx > 0 && dy < 0 ? "x" : dy > 0 && dx < 0 ? "y" : null;
       if (!axis) return [];
       const [d, cross, extent] = axis === "x" ? [dx, -dy, "height"] as const : [dy, -dx, "width"] as const;
       if (le(d, abut) || !le(d, maxGap) || cross < (options.minCrossOverlap as number) * Math.min(a.bounds[extent], b.bounds[extent])) return [];
-      return [{ a, b, axis, d }];
+      return lineage(a, b, s) ? [] : [{ a, b, axis, d }];
     }));
     // A repeated gap is a gutter, not an accident.
     return pairs.filter((p) => !pairs.some((q) => q !== p && le(Math.abs(q.d - p.d), gutter))).map(({ a, b, axis, d }): Finding => ({

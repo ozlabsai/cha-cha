@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { analyze } from "../src/engine.ts";
 import { applyFixes } from "../src/fix.ts";
+import { geometryRules } from "../src/rules/geometry.ts";
 import type { Element } from "../src/types.ts";
 import { deck, el, lint, slide } from "./helpers.ts";
 
@@ -202,4 +204,21 @@ test("inclusive thresholds survive floating-point noise (exact boundary flags or
   assert.equal((await run(8)).active.length, 1, "exactly 8 ref px");
   assert.equal((await run(1.9)).active.length, 0, "1.9 ref px");
   assert.equal((await run(8.1)).active.length, 0, "8.1 ref px");
+});
+
+test("overlap and tangency test geometry before lineage: deeply nested, disjoint content stays fast", async () => {
+  // 480 disjoint 55×45 boxes (alternating text and filled shape), each under a 60-deep chain of groups.
+  const elements: Element[] = [];
+  for (let i = 0; i < 480; i++) {
+    const bounds = { x: 60 * (i % 30), y: 50 * Math.floor(i / 30), width: 55, height: 45 };
+    let parentId: string | undefined;
+    for (let d = 0; d < 60; d++) elements.push(el({ type: "group", bounds, ...(parentId && { parentId }), id: (parentId = `g${i}.${d}`) }));
+    elements.push(el({ type: i % 2 ? "text" : "shape", parentId, bounds, style: { fontSize: 16, fill: "#000" }, content: { text: "Hi" } }));
+  }
+  const rules = geometryRules.filter((r) => r.id === OV || r.id === "geometry.tangency");
+  const t = performance.now();
+  const r = await analyze(deck([slide(elements)]), {}, rules);
+  const ms = performance.now() - t;
+  assert.equal(r.diagnostics.length, 0);
+  assert.ok(ms < 250, `took ${ms.toFixed(0)}ms`);
 });
