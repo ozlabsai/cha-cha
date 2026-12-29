@@ -112,11 +112,13 @@ try {
     return `${clip.severity} ${clip.message}`;
   });
 
-  await check("#8 glyph opacity reaches the model", async () => {
-    const { deck } = await lintHtml(slide(`<div style="opacity:0.1">Hello</div>`));
+  await check("#8 glyph opacity fades text contrast", async () => {
+    const { deck, result } = await lintHtml(slide(`<div style="opacity:0.1">Hello</div>`));
     const text = deck.slides[0].elements.find((e) => e.type === "text");
     assert.equal(text.style.opacity, 0.1);
-    return `text style.opacity ${text.style.opacity}, color ${text.style.color}`;
+    const [low] = diags(result, "color.text-contrast");
+    assert.ok(low && near(low.evidence[0].observed, 1.25), JSON.stringify(low?.evidence));
+    return `style.opacity ${text.style.opacity}, ${low.message} (${low.evidence[0].details})`;
   });
 
   await check("#8 a gradient slide background leaves contrast unknown", async () => {
