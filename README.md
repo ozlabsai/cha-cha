@@ -352,3 +352,7 @@ Measured speed, from [`bench/RESULTS.md`](bench/RESULTS.md). It uses synthetic 1
 | `applyFixes`, 30 slides with one fix each | 910 ms |
 
 The pairwise geometry rules grow faster than linearly with elements per slide. `applyFixes` analyzes the whole deck again for every fix. `bench/RESULTS.md` explains both.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
