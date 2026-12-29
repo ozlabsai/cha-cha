@@ -77,6 +77,99 @@ try {
   assert.ok(extracted.id === "d1" && extracted.width === 1280 && near(extracted.height, 720), JSON.stringify(extracted));
   assert.ok(title && title.type === "text" && near(title.bounds.x, 96) && near(title.style.fontSize, 51.2), JSON.stringify(extracted.elements));
   ok(`ExtractOptions: 960px container-unit slide reads as ${extracted.width}×${extracted.height}, title by selector at x ${title.bounds.x}, ${title.style.fontSize}px`);
+
+  // Review repros: fragments in bare 1920×1080 slides, linted on their own host, which is then removed.
+  // Every case runs, so one failure doesn't hide the rest.
+  const failures = [];
+  const check = async (label, run) => {
+    try {
+      ok(`${label}: ${await run()}`);
+    } catch (err) {
+      failures.push(label);
+      console.log(`not ok - ${label}\n#   ${err.message.replace(/\s+/g, " ").slice(0, 300)}`);
+    }
+  };
+  const slide = (html, style = "", id = "s") =>
+    `<section data-cha-slide="${id}" style="width:1920px;height:1080px;position:relative;background:white;font:32px/40px Arial;${style}">${html}</section>`;
+  const lintHtml = (html) => page.evaluate(async (html) => {
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = html;
+    await Promise.all([...host.querySelectorAll("img")].map((img) => img.decode()));
+    try {
+      return { deck: window.chacha.extractDeck(host), result: await window.chacha.lintDom(host) };
+    } finally {
+      host.remove();
+    }
+  }, html);
+  const diags = (result, ruleId) => result.diagnostics.filter((d) => d.ruleId === ruleId);
+  const words = (slide) => slide.elements.reduce((n, e) => n + (e.content?.text?.split(/\s+/).filter(Boolean).length ?? 0), 0);
+
+  await check("#7 an unpainted overflow:hidden wrapper still clips", async () => {
+    const { result } = await lintHtml(slide(`<div style="width:200px;height:100px;overflow:hidden"><div style="margin-left:180px;width:150px">HELLO</div></div>`));
+    const [clip] = diags(result, "geometry.clipping");
+    assert.ok(clip, "no geometry.clipping diagnostic");
+    assert.equal(result.technicallyValid, false);
+    return `${clip.severity} ${clip.message}`;
+  });
+
+  await check("#8 glyph opacity reaches the model", async () => {
+    const { deck } = await lintHtml(slide(`<div style="opacity:0.1">Hello</div>`));
+    const text = deck.slides[0].elements.find((e) => e.type === "text");
+    assert.equal(text.style.opacity, 0.1);
+    return `text style.opacity ${text.style.opacity}, color ${text.style.color}`;
+  });
+
+  await check("#8 a gradient slide background leaves contrast unknown", async () => {
+    const { deck, result } = await lintHtml(slide(`<div style="color:white">Hello</div>`, "background:white linear-gradient(black,black)"));
+    assert.equal(deck.slides[0].background.color, undefined, `background ${JSON.stringify(deck.slides[0].background)}`);
+    assert.deepEqual(diags(result, "color.text-contrast").map((d) => d.message), []);
+    const run = result.runs.find((r) => r.ruleId === "color.text-contrast");
+    assert.equal(run.state, "insufficient-data");
+    return `background ${JSON.stringify(deck.slides[0].background)}, color.text-contrast ${run.state}`;
+  });
+
+  await check("#10 an absolute decoration doesn't inflate its parent's text", async () => {
+    const { deck, result } = await lintHtml(slide(`<div style="position:relative;width:300px;height:60px;overflow:hidden">Title` +
+      `<div data-cha-decorative style="position:absolute;left:250px;top:0;width:100px;height:100px;background:blue"></div></div>`));
+    const title = deck.slides[0].elements.find((e) => e.type === "text");
+    assert.deepEqual(diags(result, "geometry.text-overflow").map((d) => d.message), []);
+    assert.ok(title.content.measured.width < 300 && title.content.measured.height <= 60, JSON.stringify(title.content));
+    return `title measured ${JSON.stringify(title.content.measured)}, no text-overflow`;
+  });
+
+  await check("#10 a nested block's words are counted once", async () => {
+    const { deck } = await lintHtml(slide(`<div>Label<div>${"word ".repeat(30)}</div></div>`));
+    assert.equal(words(deck.slides[0]), 31);
+    return `${words(deck.slides[0])} words`;
+  });
+
+  await check("#11 rotation is carried, not read as distortion", async () => {
+    const svg = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>`);
+    const { deck, result } = await lintHtml(slide(
+      `<img src="${svg}" width="200" height="100" style="position:absolute;left:300px;top:300px;transform:rotate(90deg)">` +
+      `<div style="position:absolute;left:800px;top:300px;rotate:90deg"><img src="${svg}" width="200" height="100"></div>`));
+    const imgs = deck.slides[0].elements.filter((e) => e.type === "image");
+    assert.deepEqual(diags(result, "geometry.distortion").map((d) => d.message), []);
+    assert.deepEqual(imgs.map((e) => e.rotation), [90, 90]);
+    return `img rotations ${imgs.map((e) => e.rotation)} (transform, inherited individual rotate), no distortion`;
+  });
+
+  const box = `<div style="width:200px;height:100px">Hello</div>`;
+  await check("#17 a collapsed slide is skipped, the rest still lint", async () => {
+    const { deck, result } = await lintHtml(slide(box, "transform:scale(0)", "collapsed") + slide(box, "", "shown"));
+    assert.deepEqual(deck.slides.map((s) => s.id), ["shown"]);
+    assert.ok(result.runs.length);
+    return `slides ${deck.slides.map((s) => s.id)}, ${result.runs.length} rule runs`;
+  });
+
+  await check("#17 non-uniform slide scale is undone per axis", async () => {
+    const { deck } = await lintHtml(slide(box, "transform:scale(.5,.25)"));
+    const { bounds } = deck.slides[0].elements[0];
+    assert.ok(near(bounds.width, 200) && near(bounds.height, 100), JSON.stringify(bounds));
+    return `bounds ${JSON.stringify(bounds)}`;
+  });
+
+  assert.deepEqual(failures, [], "review repro cases failed");
 } finally {
   await browser.close();
   await new Promise((done) => server.httpServer.close(done));
