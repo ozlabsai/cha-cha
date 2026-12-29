@@ -35,6 +35,10 @@ export interface ElementStyle {
   clip?: boolean;           // element clips its children (overflow hidden / mask)
   radius?: number;
   textAlign?: "left" | "center" | "right" | "justify";
+  verticalAlign?: "top" | "middle" | "bottom";
+  /** Inner text inset (px). Adapters fold PPTX insets / CSS padding in here. */
+  padding?: number | { top: number; right: number; bottom: number; left: number };
+  stroke?: string;
   autoShrink?: boolean;
 }
 
@@ -45,6 +49,8 @@ export interface ElementContent {
   paragraphs?: Paragraph[];
   /** Rendered text metrics from an adapter that can measure (HTML/PPTX). Trusted over estimates. */
   measured?: { width: number; height: number };
+  /** Adapter-observed overflow (e.g. DOM scrollHeight > clientHeight). Trusted over estimates. */
+  overflow?: boolean;
   /** Intrinsic pixel size of a raster/vector asset. */
   intrinsic?: { width: number; height: number };
   src?: string;
