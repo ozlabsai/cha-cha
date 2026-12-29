@@ -4,7 +4,7 @@
   "description": "cha-cha: context-aware design linter for presentations",
   "type": "module",
   "bin": { "cha-cha": "./bin/cha-cha.js" },
-  "exports": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./browser": "./src/browser.ts" },
   "engines": { "node": ">=23.6" },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'",
