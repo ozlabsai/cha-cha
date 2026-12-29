@@ -37,6 +37,12 @@ const round = (v: number) => Math.round(v * 100) / 100;
 const painted = (color: string) => (parseColor(color)?.[3] ?? 1) > 0;
 const sides = (cs: CSSStyleDeclaration, prop: (side: string) => string) => SIDES.map((s) => parseFloat(cs.getPropertyValue(prop(s))) || 0);
 const clips = (cs: CSSStyleDeclaration) => /hidden|clip/.test(cs.overflowX + cs.overflowY);
+/** Degrees the element turns its box, from `transform` and the individual `rotate` property. */
+function turn(cs: CSSStyleDeclaration): number {
+  // ponytail: a mirror (negative scale) reads as 180°, so geometry rules skip it rather than misjudge it.
+  const { a, b } = new DOMMatrix(cs.transform);
+  return (Math.atan2(b, a) * 180) / Math.PI + (parseFloat(cs.rotate.split(" ").pop()!) || 0);
+}
 
 /** el's own inline formatting context: text nodes, direct or inside inline descendants, and whether other boxes sit inside. */
 function ownRuns(el: Element, own = { runs: [] as Text[], text: "", mixed: false }) {
@@ -66,7 +72,7 @@ function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementT
   return clips(cs) ? "group" : null; // an unpainted mask still cuts off its children
 }
 
-interface Parent { id?: string; path: string; opacity: number; z: number; inText: boolean }
+interface Parent { id?: string; path: string; opacity: number; z: number; rotation: number; inText: boolean }
 
 function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): Slide {
   const width = opts.canvasWidth ?? slide.offsetWidth;
@@ -90,6 +96,7 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
     const path = `${ctx.path}${el.localName}:${i}`;
     const opacity = shown ? ctx.opacity * Number(cs.opacity) : 0;
     const z = cs.zIndex === "auto" ? ctx.z : ctx.z + Number(cs.zIndex);
+    const rotation = (ctx.rotation + turn(cs)) % 360; // a turned ancestor turns its whole subtree
     const type = kindOf(el, cs, ctx.inText) ?? (intent ? "group" : null);
     let id = ctx.id;
     if (type) {
@@ -153,15 +160,16 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
         style, content,
         parentId: ctx.id,
         groupId: el.getAttribute(CHA.group) || undefined,
+        rotation: round(rotation) % 360 || undefined,
         visible: opacity > 0 && cs.visibility === "visible",
         decorative: decorative !== null && decorative !== "false" ? true : undefined,
       });
     }
     if (shown && !LEAF.has(el.localName)) {
-      walk(el, { id, path: `${path}/`, opacity, z, inText: type === "text" || (ctx.inText && cs.display === "inline") });
+      walk(el, { id, path: `${path}/`, opacity, z, rotation, inText: type === "text" || (ctx.inText && cs.display === "inline") });
     }
   });
-  walk(slide, { path: "", opacity: 1, z: 0, inText: false });
+  walk(slide, { path: "", opacity: 1, z: 0, rotation: 0, inText: false });
 
   const cs = getComputedStyle(slide);
   const archetype = slide.getAttribute(opts.archetypeAttr ?? CHA.archetype) as Archetype | null;
