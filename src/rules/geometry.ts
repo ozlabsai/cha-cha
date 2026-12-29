@@ -60,7 +60,9 @@ const nearAlignment: Rule = {
     const s = slide!;
     const [tol, lo, hi, near] = ["tolerance", "minOffset", "maxOffset", "proximity"].map((k) => (options[k] as number) * scale);
     const all = eligible(s);
-    const els = all.filter(notLine);
+    const els = all.filter((e) => notLine(e) && e.role !== "navigation"); // footers and page numbers align to the page, not content
+    // The panel an element sits in: its nearest painted or image ancestor (undefined = the slide itself).
+    const panel = new Map(els.map((e) => [e, ancestors(e, s).find((a) => a.type === "image" || painted(a))]));
     const anchorOf = new Map(els.map((e) => [e, anchors(e)]));
     const clusters = Object.fromEntries(Object.values(EDGES).flat().map((k) =>
       [k, cluster(els.flatMap((e) => (anchorOf.get(e)![k] === undefined ? [] : [{ v: anchorOf.get(e)![k]!, e }])), tol)]));
@@ -70,7 +72,7 @@ const nearAlignment: Rule = {
       if ((e.parentId && e.parentId === r.parentId) || (e.groupId && e.groupId === r.groupId)) return "sibling";
       if (e.role && e.type === r.type && e.role === r.role) return "same-role";
       const { dx, dy } = gaps(e.bounds, r.bounds);
-      return le(Math.max(0, axis === "x" ? dy : dx), near) ? "proximity" : null;
+      return le(Math.max(0, axis === "x" ? dy : dx), near) && panel.get(e) === panel.get(r) ? "proximity" : null;
     };
 
     const findings: Finding[] = [];

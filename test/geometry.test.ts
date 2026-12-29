@@ -247,3 +247,32 @@ test("clipping: plain text is tested by its measured ink, a painted text box by 
   assert.equal((await run(350)).active.length, 1);
   assert.equal((await run(59.27, { fill: "#333333" })).active.length, 1);
 });
+
+// ---------- near-alignment across panels, navigation ----------
+
+const panels = () => {
+  const left = el({ type: "shape", style: { fill: "#eeeeee" }, bounds: { x: 100, y: 100, width: 800, height: 600 } });
+  const right = el({ type: "shape", style: { fill: "#eeeeee" }, bounds: { x: 960, y: 100, width: 800, height: 600 } });
+  return { left, right, heading: (panel: Element, x: number, y: number, p: Partial<Element> = {}) =>
+    el({ parentId: panel.id, bounds: { x, y, width: 700, height: 60 }, content: { text: "Heading" }, ...p }) };
+};
+
+test("near-alignment: headings 4px apart in different filled panels are unrelated", async () => {
+  const { left, right, heading } = panels();
+  assert.equal((await lint(slide([left, right, heading(left, 140, 200), heading(right, 1000, 204)]), NA)).active.length, 0);
+});
+
+test("near-alignment: a 4px miss within one panel still flags, through an unpainted wrapper", async () => {
+  const { left, right, heading } = panels();
+  const wrapper = el({ type: "group", parentId: left.id, bounds: { x: 140, y: 300, width: 700, height: 60 } });
+  const body = el({ parentId: wrapper.id, bounds: { x: 144, y: 300, width: 700, height: 60 }, content: { text: "Body" } });
+  const { active } = await lint(slide([left, right, heading(left, 140, 200), wrapper, body]), NA);
+  assert.equal(active.length, 1);
+  assert.equal(obs(active[0]).relation, "proximity");
+});
+
+test("near-alignment: navigation (footers, page numbers) is skipped", async () => {
+  const nav = (role?: Element["role"]) => el({ role, bounds: { x: 124, y: 700, width: 200, height: 40 }, content: { text: "12" } });
+  assert.equal((await lint(slide([...column([120, 120, 120]), nav()]), NA)).active.length, 1);
+  assert.equal((await lint(slide([...column([120, 120, 120]), nav("navigation")]), NA)).active.length, 0);
+});

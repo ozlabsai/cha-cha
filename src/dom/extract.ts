@@ -77,12 +77,14 @@ interface Parent { id?: string; path: string; opacity: number; z: number; rotati
 function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): Slide {
   const width = opts.canvasWidth ?? slide.offsetWidth;
   const layout = slide.offsetWidth / width; // layout px per canvas px (container-unit decks)
+  const height = slide.offsetHeight / layout;
   const origin = slide.getBoundingClientRect();
-  const screen = origin.width / width; // screen px per canvas px (adds scale-to-fit transforms)
+  // Screen px per canvas px on each axis (adds scale-to-fit transforms, which may scale the axes differently).
+  const sx = origin.width / width, sy = origin.height / height;
   const len = (px: number) => round(px / layout);
   const box = (r: DOMRect): Box => ({
-    x: round((r.left - origin.left) / screen), y: round((r.top - origin.top) / screen),
-    width: round(r.width / screen), height: round(r.height / screen),
+    x: round((r.left - origin.left) / sx), y: round((r.top - origin.top) / sy),
+    width: round(r.width / sx), height: round(r.height / sy),
   });
   const elements: SlideElement[] = [];
 
@@ -138,10 +140,10 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
         // Under tight leading the glyph content area overhangs each line box, and Chrome counts it in both the
         // scroll size and range rects. Measure line boxes instead: drop the overhang, (content area - line-height) / 2.
         // ponytail: content area read off the first rect, capped at 1.5em; mixed font sizes in one block are approximate.
-        const overhang = first && lineH ? Math.max(0, (Math.min((first.height * layout) / screen, 1.5 * fontSize) - lineH) / 2) : 0;
+        const overhang = first && lineH ? Math.max(0, (Math.min((first.height * layout) / sy, 1.5 * fontSize) - lineH) / 2) : 0;
         content = {
           text: mixed ? text.replace(/\s+/g, " ").trim() : (el as HTMLElement).innerText,
-          measured: { width: round(extent("left", "right") / screen), height: round(extent("top", "bottom") / screen - (2 * overhang) / layout) },
+          measured: { width: round(extent("left", "right") / sx), height: round(extent("top", "bottom") / sy - (2 * overhang) / layout) },
           // Inline boxes have no client/scroll size, and other boxes inside a block inflate it, so only
           // block-level text-only boxes get the adapter overflow verdict. The rest fall back to the measured runs.
           overflow: cs.display === "inline" || mixed ? undefined
@@ -175,7 +177,7 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
   const archetype = slide.getAttribute(opts.archetypeAttr ?? CHA.archetype) as Archetype | null;
   return {
     id: slide.getAttribute(opts.slideIdAttr ?? CHA.slide) || `slide-${index}`,
-    index, width, height: len(slide.offsetHeight),
+    index, width, height: round(height),
     // An image or gradient paints over the color, so the backdrop is unknown without pixels.
     background: cs.backgroundImage === "none" ? { color: cs.backgroundColor } : { image: cs.backgroundImage },
     elements,
@@ -188,6 +190,13 @@ export function extractDeck(root: ParentNode = document, opts: ExtractOptions = 
   const sel = opts.slideSelector ?? `[${CHA.slide}]`;
   const roots = [...root.querySelectorAll<HTMLElement>(sel)];
   if (root instanceof HTMLElement && root.matches(sel)) roots.unshift(root);
-  // ponytail: unrendered slides (display:none in a one-at-a-time viewer) have no geometry, so they are skipped.
-  return { id: "dom", slides: roots.flatMap((el, i) => (el.offsetWidth ? [extractSlide(el, i, opts)] : [])) };
+  // ponytail: unrendered slides (display:none in a one-at-a-time viewer, or a zero-scale transform) have no geometry,
+  // so they are skipped.
+  return {
+    id: "dom",
+    slides: roots.flatMap((el, i) => {
+      const r = el.getBoundingClientRect();
+      return el.offsetWidth && el.offsetHeight && r.width && r.height ? [extractSlide(el, i, opts)] : [];
+    }),
+  };
 }
