@@ -8,6 +8,7 @@ import type {
 
 export const ENGINE_VERSION = "0.1.0";
 const SEVERITY_ORDER: Severity[] = ["error", "warning", "suggestion", "info"];
+const lesser = (a: Severity, b?: Severity) => (b && SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a);
 
 /** Runs every applicable rule (spec §9.2 stages 1–3, 6–7, 10–11 for deterministic rules). */
 export async function analyze(input: unknown, config: Config = {}, rules: Rule[] = allRules): Promise<AnalysisResult> {
@@ -44,13 +45,14 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
     let active = 0;
     findings.forEach((f, n) => {
       const d: Diagnostic = {
+        ...f,
         id: `${rule.id}:${slide?.id ?? "deck"}:${n}`,
         ruleId: rule.id,
-        severity: f.severity ?? eff.severity as Severity,
+        // A finding may only downgrade: the configured severity is the ceiling.
+        severity: lesser(eff.severity as Severity, f.severity),
         scope: rule.scope,
         status: "active",
-        suggestions: [],
-        ...f,
+        suggestions: f.suggestions ?? [],
       };
       const ex = findException(rule, d, config.exceptions);
       if (ex) Object.assign(d, { status: "suppressed", suppressedBy: ex });
