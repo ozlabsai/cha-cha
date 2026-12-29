@@ -99,3 +99,9 @@ test("applyFixes rejects a snap that turns a warning into a blocker, even when c
     assert.match(r.rejected[0].reason, /introduces geometry\.out-of-bounds/);
   }
 });
+
+test("applyFixes applies both snaps of an element that is off on x and on y", async () => {
+  const r = await applyFixes(one([box("a", 120, 100), box("b", 120, 300), box("c", 400, 500), box("d", 600, 500), box("t", 124, 504)]));
+  assert.equal(r.applied.length, 2);
+  assert.deepEqual(xy(r.presentation, "t"), [120, 500]);
+});

@@ -37,7 +37,11 @@ export function applyOperations(p: Presentation, ops: FixOperation[]): FixOperat
   }).reverse();
 }
 
-const key = (d: Diagnostic) => `${d.ruleId}|${d.location.slideIds.join(",")}|${[...(d.location.elementIds ?? [])].sort().join(",")}`;
+/** A finding's identity across analyses. The evidence axis tells apart one element's findings on x and on y. */
+const key = (d: Diagnostic) => {
+  const axis = d.evidence.map((e) => (e.observed as { axis?: unknown } | null | undefined)?.axis).find((a) => a !== undefined) ?? "";
+  return `${d.ruleId}|${d.location.slideIds.join(",")}|${[...(d.location.elementIds ?? [])].sort().join(",")}|${axis}`;
+};
 const LEVEL = ["info", "suggestion", "warning", "error"];
 const PROBLEM = LEVEL.indexOf("warning"), BLOCKING = LEVEL.length;
 /**
