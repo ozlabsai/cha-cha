@@ -67,6 +67,8 @@ export interface Element {
   parentId?: string;
   groupId?: string;
   visible: boolean;
+  /** Author-locked: fixes must never move or resize it (spec §8.1). */
+  locked?: boolean;
   decorative?: boolean;
   rotation?: number;        // degrees; v0 rules skip rotated elements
   metadata?: Record<string, unknown>;
