@@ -1,6 +1,6 @@
 import { findException, resolve } from "./config.ts";
 import { REFERENCE_WIDTH } from "./geometry.ts";
-import { normalize } from "./normalize.ts";
+import { InputError, normalize } from "./normalize.ts";
 import { allRules } from "./rules/index.ts";
 import type {
   AnalysisResult, Config, Diagnostic, Presentation, Rule, RuleContext, RuleRun, Severity, Slide,
@@ -15,7 +15,12 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
   const presentation = normalize(input);
   const designSystem = { ...presentation.designSystem, ...config.designSystem };
   const delivery = config.context?.delivery ?? presentation.context?.delivery ?? "screen-share";
-  const slides = config.slides ? presentation.slides.filter((s) => config.slides!.includes(s.id)) : presentation.slides;
+  const wanted = config.slides;
+  if (wanted && !(Array.isArray(wanted) && wanted.length)) throw new InputError("config.slides must be a non-empty array of slide ids");
+  const unknown = wanted?.find((id) => !presentation.slides.some((s) => s.id === id));
+  if (unknown !== undefined) throw new InputError(`config.slides: unknown slide id "${unknown}"`);
+  const slides = wanted ? presentation.slides.filter((s) => wanted.includes(s.id)) : presentation.slides;
+  const selected = new Set(slides.map((s) => s.id));
 
   const diagnostics: Diagnostic[] = [];
   const runs: RuleRun[] = [];
@@ -42,11 +47,11 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
     }
     if (typeof result === "string") return record(result);
 
-    // Deck rules see the whole deck; keep only findings touching the selected slides.
-    const selected = new Set(slides.map((s) => s.id));
-    const findings = result.filter((f) => f.location.slideIds.some((id) => selected.has(id)));
+    // Deck rules see the whole deck. Number findings before keeping those touching the selected slides,
+    // so a finding keeps its id across full and incremental runs.
+    const findings = result.map((f, n) => ({ f, n })).filter(({ f }) => f.location.slideIds.some((id) => selected.has(id)));
     let active = 0;
-    findings.forEach((f, n) => {
+    findings.forEach(({ f, n }) => {
       const d: Diagnostic = {
         ...f,
         id: `${rule.id}:${slide?.id ?? "deck"}:${n}`,

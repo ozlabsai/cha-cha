@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze } from "../src/engine.ts";
+import { analyze, analyzeSlide } from "../src/engine.ts";
 import { InputError } from "../src/normalize.ts";
 import type { Rule } from "../src/types.ts";
 import { deck, el, lint, slide } from "./helpers.ts";
@@ -41,4 +41,20 @@ test("an invariant that crashes leaves the deck technically invalid", async () =
   const r = await analyze(deck([slide([])]), {}, [boom]);
   assert.deepEqual(r.runs.map((x) => x.state), ["execution-error"]);
   assert.equal(r.technicallyValid, false);
+});
+
+test("incremental selection rejects unknown slides and keeps deck finding ids stable", async () => {
+  const DS = "deck.design-system-adherence";
+  const colored = (id: string, color: string) => slide([el({ bounds: box(100), style: { color }, content: { text: "Hi" } })], { id });
+  const p = deck([colored("s", "#eee"), colored("b", "#f00")], { designSystem: { colors: ["#000"] } });
+  const ids = (r: Awaited<ReturnType<typeof analyze>>) =>
+    r.diagnostics.filter((d) => d.ruleId === DS).map((d) => `${d.evidence[0].observed}=${d.id}`);
+
+  const full = ids(await analyze(p));
+  const incremental = [...ids(await analyzeSlide(p, "s")), ...ids(await analyzeSlide(p, "b"))];
+  assert.equal(new Set(full.map((x) => x.split("=")[1])).size, 2);
+  assert.deepEqual(incremental.sort(), full.sort());
+
+  await assert.rejects(analyzeSlide(p, "typo"), inputError("typo"));
+  await assert.rejects(analyze(p, { slides: [] }), inputError("config.slides"));
 });
