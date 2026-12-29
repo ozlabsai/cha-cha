@@ -1,9 +1,9 @@
 {
-  "name": "slidelint",
+  "name": "cha-cha",
   "version": "0.1.0",
-  "description": "Context-aware design linter for presentations",
+  "description": "cha-cha: context-aware design linter for presentations",
   "type": "module",
-  "bin": { "slidelint": "./bin/slidelint.js" },
+  "bin": { "cha-cha": "./bin/cha-cha.js" },
   "exports": "./src/index.ts",
   "engines": { "node": ">=23.6" },
   "scripts": {

@@ -6,8 +6,8 @@ import { formatTerminal } from "./report.ts";
 import type { Config } from "./types.ts";
 
 const USAGE = `usage:
-  slidelint check <deck.json> [--config slidelint.json] [--slides id1,id2] [--format terminal|json] [--show-suppressed]
-  slidelint fix   <deck.json> [--config slidelint.json] [--out fixed.json]   (applies safe fixes, validated)
+  cha-cha check <deck.json> [--config cha-cha.json] [--slides id1,id2] [--format terminal|json] [--show-suppressed]
+  cha-cha fix   <deck.json> [--config cha-cha.json] [--out fixed.json]   (applies safe fixes, validated)
 
 exit codes: 0 clean · 1 errors or blocking issues · 2 usage/input error`;
 
@@ -48,6 +48,6 @@ try {
     process.exit(errors || !r.technicallyValid ? 1 : 0);
   }
 } catch (err) {
-  console.error(`slidelint: ${(err as Error).message}`);
+  console.error(`cha-cha: ${(err as Error).message}`);
   process.exit(2);
 }
