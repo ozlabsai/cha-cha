@@ -47,8 +47,12 @@ export const textOf = (el: Element): string =>
 
 export const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
+// ponytail: keyed on the array identity; a caller that pushes into slide.elements in place gets a stale map.
+const idMaps = new WeakMap<Element[], Map<string, Element>>();
+
 export const ancestors = (el: Element, slide: Slide): Element[] => {
-  const byId = new Map(slide.elements.map((e) => [e.id, e]));
+  let byId = idMaps.get(slide.elements);
+  if (!byId) idMaps.set(slide.elements, (byId = new Map(slide.elements.map((e) => [e.id, e]))));
   const out: Element[] = [];
   for (let p = el.parentId && byId.get(el.parentId); p; p = p.parentId ? byId.get(p.parentId) : undefined) {
     if (out.includes(p)) break; // ponytail: cycle guard, input is untrusted
