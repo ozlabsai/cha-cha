@@ -27,9 +27,12 @@ const STRING = is((v) => typeof v === "string", "a string");
 const OBJECT = is(isObject, "an object");
 
 /** A plain object whose listed fields pass their checks; `required` fields must be present. */
-const obj = (fields: Record<string, Check>, required: string[] = []): Check => (v, path) => {
-  if (!isObject(v)) fail(path, "an object");
-  for (const [k, check] of Object.entries(fields)) if (v[k] !== undefined || required.includes(k)) check(v[k], `${path}.${k}`);
+const obj = (fields: Record<string, Check>, required: string[] = []): Check => {
+  const entries = Object.entries(fields); // once per shape, not per value: normalize runs on every analyze
+  return (v, path) => {
+    if (!isObject(v)) fail(path, "an object");
+    for (const [k, check] of entries) if (v[k] !== undefined || required.includes(k)) check(v[k], `${path}.${k}`);
+  };
 };
 const arrayOf = (item: Check): Check => (v, path) => {
   if (!Array.isArray(v)) fail(path, "an array");
