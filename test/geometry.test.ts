@@ -234,3 +234,16 @@ test("text-overflow and overlap report insufficient data when coinciding text ha
     el({ bounds: { x: 900, y: 100, width: 100, height: 100 }, content: { text: "Hi" } })]);
   assert.deepEqual((await lint(apart, OV)).states, ["pass"]);
 });
+
+test("clipping: plain text is tested by its measured ink, a painted text box by its bounds", async () => {
+  // A 300×60 clipping card holding a 400px-wide text frame whose ink is only 59px wide.
+  const run = (inkWidth: number, style: object = {}) => {
+    const card = el({ type: "shape", style: { fill: "#000000", clip: true }, bounds: { x: 200, y: 200, width: 300, height: 60 } });
+    const title = el({ parentId: card.id, bounds: { x: 200, y: 200, width: 400, height: 36 }, style: { color: "#ffffff", ...style },
+      content: { text: "Title", measured: { width: inkWidth, height: 36 } } });
+    return lint(slide([card, title]), "geometry.clipping");
+  };
+  assert.equal((await run(59.27)).active.length, 0);
+  assert.equal((await run(350)).active.length, 1);
+  assert.equal((await run(59.27, { fill: "#333333" })).active.length, 1);
+});

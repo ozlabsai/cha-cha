@@ -1,17 +1,20 @@
 import { contrast, over, parseColor, toHex, type RGBA } from "../color.ts";
-import { contains, textElements, visibleElements } from "../geometry.ts";
+import { contains, inkBox, intersection, textElements, visibleElements } from "../geometry.ts";
 import type { Element, Finding, Rule, Slide } from "../types.ts";
 
-/** Opaque color behind `text`, or null when it can't be known (imagery, no background color). */
+const imagery = (e: Element) => e.type === "image" || e.type === "video";
+
+/** Opaque color behind `text`'s glyphs, or null when it can't be known (imagery, no background color, mixed backdrop). */
 function backgroundOf(text: Element, slide: Slide): RGBA | null {
   const base = parseColor(slide.background?.color);
   let bg = base && base[3] === 1 ? base : null;
-  // ponytail: only layers fully containing the text box count; partial overlaps need pixel rendering.
+  const ink = (text.content?.measured && inkBox(text)?.box) || text.bounds; // empty frame space shows no glyphs
   const layers = visibleElements(slide)
-    .filter((e) => e !== text && e.zIndex < text.zIndex && contains(e.bounds, text.bounds))
+    .filter((e) => e !== text && e.zIndex < text.zIndex && (imagery(e) || (parseColor(e.style.fill)?.[3] ?? 0) > 0) && intersection(e.bounds, ink))
     .sort((a, b) => a.zIndex - b.zIndex);
   for (const e of [...layers, text]) { // the text box's own fill sits directly behind its glyphs
-    if (e.type === "image" || e.type === "video") {
+    // ponytail: imagery or a layer edge under the ink means several backdrops; a later opaque fill restores certainty.
+    if (imagery(e) || (e !== text && !contains(e.bounds, ink))) {
       bg = null;
       continue;
     }

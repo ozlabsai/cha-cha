@@ -25,3 +25,13 @@ test("text-contrast: invariant needs an approved exception", async () => {
   assert.equal((await lint(s, id, { exceptions: [exception] })).active.length, 1);
   assert.equal((await lint(s, id, { exceptions: [{ ...exception, approved: true }] })).active.length, 0);
 });
+
+test("text-contrast: the background is what sits behind the ink, not the empty text frame", async () => {
+  const run = (inkWidth: number) => lint(slide([
+    el({ type: "shape", zIndex: 0, style: { fill: "#000000" }, bounds: { x: 200, y: 200, width: 300, height: 60 } }),
+    el({ zIndex: 1, bounds: { x: 200, y: 200, width: 400, height: 36 }, style: { color: "#ffffff" },
+      content: { text: "Title", measured: { width: inkWidth, height: 36 } } }),
+  ]), id);
+  assert.deepEqual((await run(59.27)).states, ["pass"]);
+  assert.deepEqual((await run(350)).states, ["insufficient-data"]); // ink straddles the card edge
+});

@@ -333,14 +333,16 @@ const clipping: Rule = {
     const s = slide!;
     const tol = (options.tolerance as number) * scale;
     return eligible(s).flatMap((e): Finding[] => {
-      const clip = ancestors(e, s).find((a) => a.style.clip && !contains(a.bounds, e.bounds, tol));
+      // Unpainted text shows only its glyphs; a painted box shows its whole frame.
+      const box = (e.type === "text" && !painted(e) && e.content?.measured && inkBox(e)?.box) || e.bounds;
+      const clip = ancestors(e, s).find((a) => a.style.clip && !contains(a.bounds, box, tol));
       if (!clip) return [];
       return [{
         confidence: 1,
         location: at(s, e, clip),
         message: `${e.id} is cut off by clipping container ${clip.id}`,
         explanation: "Clipped content hides part of the element.",
-        evidence: [{ type: "clip", observed: e.bounds, expected: clip.bounds }],
+        evidence: [{ type: "clip", observed: box, expected: clip.bounds }],
       }];
     });
   },
