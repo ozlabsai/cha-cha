@@ -1,7 +1,7 @@
 # cha-cha deterministic linter: benchmark results
 
 `npm run bench` (`node bench/bench.ts`, `--quick` for 5 runs). The numbers are medians of 30 runs after 5 warmup runs.
-Machine: Apple M4 Pro, 48 GB, macOS (Darwin 25.5), Node v24.22.3. Commit base: d1bb02e.
+Machine: Apple M4 Pro, 48 GB, macOS (Darwin 25.5), Node v24.22.3. Commit base: cbb529c (after the P1 fixes 53b5cff and cbb529c; first run was at d1bb02e).
 
 Decks are seeded and synthetic: 1920×1080 slides with a title, subtitle and source footer, a grid of grouped cards
 (group, filled shape, heading text, body text sized to fit), plus thumbnail images. A clean deck produces about 3 findings
@@ -11,42 +11,63 @@ per slide (word budget, one footer in the margin, one thumbnail near-miss), so t
 
 | target | headline case (100 slides × 30 elements) | result |
 | --- | --- | --- |
-| < 500 ms per slide, full deterministic analysis | **0.92 ms/slide** (92 ms for the deck, p95 99 ms) | met, ~540× headroom |
-| < 200 ms, incremental check of one slide | **1.98 ms** (`analyzeSlide`, p95 2.3 ms) | met, ~100× headroom |
-| dense case, 80 elements per slide | 14.9 ms/slide full, 18.5 ms incremental | met, but cubic growth (below) |
+| < 500 ms per slide, full deterministic analysis | **0.35 ms/slide** (36 ms for the deck, p95 68 ms) | met, ~1400× headroom |
+| < 200 ms, incremental check of one slide | **1.55 ms** (`analyzeSlide`, p95 2.8 ms) | met, ~130× headroom |
+| dense case, 80 elements per slide | 1.25 ms/slide full, 4.7 ms incremental | met, quadratic growth |
+
+## Before/after the P1 fixes (same machine, full 30-run bench)
+
+| case | before (030fe84) | after (cbb529c) | speedup |
+| --- | --- | --- | --- |
+| full analysis, 30 el/slide | 0.98 ms/slide | **0.35 ms/slide** | 2.8× |
+| full analysis, 80 el/slide | 15.0 ms/slide | **1.25 ms/slide** | 12× |
+| `analyzeSlide`, 80 el | 19.0 ms | **4.69 ms** | 4× |
+| `applyFixes`, 30 slides × 30 el | 1171 ms (39 ms/fix) | **50.3 ms (1.7 ms/fix)** | 23× |
+
+`53b5cff` caches the id→element map in `ancestors` (cubic → quadratic). `cbb529c` makes `applyFixes` validate each fix
+against the slides it touches instead of the whole deck. Fixes applied/rejected are unchanged (30 / 0).
 
 ## Full deck and incremental (100 slides)
 
 | elements/slide | analyze deck median ms | p95 | **ms/slide** | analyzeSlide median ms | p95 | normalize ms | structuredClone ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 | 12.9 | 15.6 | **0.13** | 0.56 | 0.72 | 0.14 | 1.29 |
-| 30 | 92.4 | 98.9 | **0.92** | 1.98 | 2.28 | 0.44 | 3.47 |
-| 80 | 1494 | 1622 | **14.9** | 18.5 | 19.2 | 1.17 | 9.64 |
+| 10 | 15.1 | 22.7 | **0.15** | 0.52 | 0.80 | 0.15 | 1.26 |
+| 30 | 35.5 | 67.5 | **0.35** | 1.55 | 2.81 | 0.48 | 3.67 |
+| 80 | 125 | 143 | **1.25** | 4.69 | 5.69 | 1.16 | 10.0 |
 
 ## Per-rule cost (ms per slide; each rule alone via `analyze(deck, {}, [rule])`, no-rule baseline subtracted)
 
 | rule | 10 el | 30 el | 80 el | share @30 | growth 10→80 |
 | --- | --- | --- | --- | --- | --- |
-| (engine + normalize, no rules) | 0.00 | 0.00 | 0.01 |  |  |
-| geometry.overlap | 0.03 | 0.34 | 6.21 | 38% | 209× |
-| layout.group-spacing | 0.01 | 0.27 | 5.91 | 30% | 669× |
-| geometry.near-alignment | 0.02 | 0.13 | 1.24 | 14% | 73× |
-| geometry.tangency | 0.01 | 0.05 | 1.25 | 6% | 190× |
-| geometry.clipping | 0.00 | 0.02 | 0.13 | 2% | - |
-| color.text-contrast | 0.01 | 0.02 | 0.07 | 2% | 13× |
-| layout.spacing-system | 0.00 | 0.02 | 0.08 | 2% | - |
-| geometry.text-overflow | 0.01 | 0.01 | 0.02 | 2% | 2× |
-| all 11 other rules | ≤ 0.01 each | ≤ 0.01 each | ≤ 0.01 each | ≤ 1% each | - |
+| (engine + normalize, no rules) | 0.00 | 0.00 | 0.02 |  |  |
+| geometry.near-alignment | 0.02 | 0.08 | 0.43 | 27% | 24× |
+| geometry.overlap | 0.02 | 0.06 | 0.23 | 19% | 13× |
+| layout.group-spacing | 0.01 | 0.05 | 0.21 | 16% | 35× |
+| layout.spacing-system | 0.01 | 0.02 | 0.09 | 6% | 17× |
+| geometry.text-overflow | 0.01 | 0.02 | 0.02 | 6% | 2× |
+| color.text-contrast | 0.01 | 0.02 | 0.07 | 6% | 13× |
+| geometry.out-of-bounds | 0.01 | 0.01 | 0.01 | 3% | 2× |
+| geometry.tangency | 0.00 | 0.01 | 0.03 | 3% | - |
+| layout.safe-margins | 0.01 | 0.01 | 0.01 | 2% | 2× |
+| cognition.word-density | 0.00 | 0.01 | 0.00 | 2% | - |
+| geometry.clipping | 0.00 | 0.01 | 0.01 | 2% | - |
+| deck.design-system-adherence | 0.00 | 0.00 | 0.01 | 1% | - |
+| cognition.bullet-depth | 0.00 | 0.00 | 0.00 | 1% | - |
+| deck.layout-streak | 0.00 | 0.00 | 0.00 | 1% | - |
+| typography.family-count | 0.00 | 0.00 | 0.00 | 1% | - |
+| typography.minimum-size | 0.00 | 0.00 | 0.00 | 1% | - |
+| typography.scale-adherence | 0.00 | 0.00 | -0.00 | 1% | - |
+| cognition.bullet-count | 0.00 | 0.00 | 0.00 | 1% | - |
+| geometry.distortion | 0.00 | 0.00 | -0.00 | 1% | - |
 
 ## applyFixes, safety "safe" (one near-alignment defect per slide, 30 elements)
 
 | deck | median ms | p95 | fixes applied / rejected | ms per fix |
 | --- | --- | --- | --- | --- |
-| 10 slides | 108 | 112 | 10 / 0 | 10.8 |
-| 30 slides | 910 | 1100 | 30 / 0 | 30.3 |
-| 100 slides (one run, not in bench) | 10 038 | | 100 / 0 | 100 |
+| 10 slides | 14.3 | 16.3 | 10 / 0 | 1.43 |
+| 30 slides | 50.3 | 52.8 | 30 / 0 | 1.68 |
 
-## What limits each number
+## What limits each number (analysis of the first run at d1bb02e; fixes 1 and 2 below have since landed)
 
 **Full analysis: `ancestors()` dominates.** A CPU profile of the 80-element deck shows 67% of self time inside
 `ancestors` (`src/geometry.ts:63`). It builds `new Map(slide.elements…)` on every call, which costs O(n). The pairwise rules call it
@@ -75,7 +96,7 @@ for fixes, but this is the only path that grows with deck size squared.
 - The engine itself: with no rules it costs ≤ 0.01 ms/slide.
 - Garbage collection: 2% of the profile.
 
-## Recommended fixes (the lead assigns; this task changed no rules or engine code)
+## Recommended fixes (both landed in P1: 1 = 53b5cff, 2 = cbb529c)
 
 1. **Cache the id→element Map per slide in `ancestors`** (3 lines in `src/geometry.ts`, using a `WeakMap` keyed on `slide.elements`).
    I tried it in a scratch copy and ran `--quick`: 30 elements went from 0.92 to **0.32 ms/slide** (2.9×), and 80 elements from 14.9 to
