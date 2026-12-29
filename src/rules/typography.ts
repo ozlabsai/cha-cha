@@ -22,10 +22,11 @@ const scaleAdherence: Rule = {
   detection: "deterministic",
   check({ slide, designSystem, scale }) {
     const tokens = (designSystem.typography ?? []).filter((t) => t.fontSize !== undefined);
-    if (!tokens.length) return "insufficient-data";
-    return textElements(slide!).flatMap((e): Finding[] => {
-      const size = e.style.fontSize;
-      if (size === undefined) return [];
+    const texts = textElements(slide!);
+    const sized = texts.filter((e) => e.style.fontSize !== undefined);
+    if (!tokens.length || (texts.length && !sized.length)) return "insufficient-data";
+    return sized.flatMap((e): Finding[] => {
+      const size = e.style.fontSize!;
       const dist = (t: (typeof tokens)[number]) => Math.abs(size - t.fontSize! * scale);
       const nearest = tokens.reduce((a, b) => (dist(b) < dist(a) ? b : a));
       if (dist(nearest) <= scale) return [];
@@ -49,10 +50,14 @@ const minimumSize: Rule = {
   detection: "deterministic",
   defaultOptions: { bodyPx: 28, secondaryPx: 24, captionPx: 18, sourcePx: 14 },
   check({ slide, delivery, scale, options }) {
-    return textElements(slide!).flatMap((e): Finding[] => {
-      const size = e.style.fontSize;
+    const floored = textElements(slide!).flatMap((e) => {
       const key = e.role ? FLOOR_OPTION[e.role] : wordCount(textOf(e)) >= 8 ? "bodyPx" : undefined;
-      if (size === undefined || !key) return [];
+      return key ? [{ e, key }] : [];
+    });
+    const sized = floored.filter(({ e }) => e.style.fontSize !== undefined);
+    if (floored.length && !sized.length) return "insufficient-data";
+    return sized.flatMap(({ e, key }): Finding[] => {
+      const size = e.style.fontSize!;
       const min = (options[key] as number) * DELIVERY_FACTOR[delivery] * scale;
       if (size >= min) return [];
       return [{
@@ -75,7 +80,9 @@ const familyCount: Rule = {
   detection: "deterministic",
   defaultOptions: { maxFamilies: 3 },
   check({ slide, designSystem, options }) {
-    const texts = textElements(slide!).filter((e) => e.style.fontFamily);
+    const all = textElements(slide!);
+    const texts = all.filter((e) => e.style.fontFamily);
+    if (all.length && !texts.length) return "insufficient-data";
     const families = new Map(texts.map((e) => [e.style.fontFamily!.toLowerCase(), e.style.fontFamily!]));
     const max = options.maxFamilies as number;
     const findings: Finding[] = [];

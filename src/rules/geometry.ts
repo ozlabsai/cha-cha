@@ -172,20 +172,25 @@ const overlap: Rule = {
     const s = slide!;
     const [minSide, card, eps] = ["minSide", "cardDepth", "epsilon"].map((k) => (options[k] as number) * scale);
     const minArea = (options.minArea as number) * scale * scale;
-    const items = eligible(s).filter(notLine).flatMap((e): { e: Element; cls: Cls; box: Box; basis: string }[] => {
+    const items = eligible(s).filter(notLine).flatMap((e): { e: Element; cls: Cls; box?: Box; basis: string }[] => {
       const cls = classOf(e);
       if (cls !== "T") return cls ? [{ e, cls, box: e.bounds, basis: "bounds" }] : [];
-      const ink = inkBox(e); // unknown ink: precision over recall, skip
-      return ink ? [{ e, cls, box: ink.box, basis: ink.basis }] : [];
+      const ink = inkBox(e); // box undefined: unknown ink
+      return [{ e, cls, box: ink?.box, basis: ink?.basis ?? "unknown" }];
     }).sort((p, q) => ORDER.indexOf(p.cls) - ORDER.indexOf(q.cls));
 
     const findings: Finding[] = [];
+    let checked = 0, unknown = 0;
     items.forEach((a, i) => items.slice(i + 1).forEach((b) => {
       const key = a.cls + b.cls;
-      if (!OVERLAP_DEFECT[key]) return;
-      const hit = intersection(a.box, b.box); // cheap geometry first, lineage only for real collisions
+      const hit = a.box && b.box ? intersection(a.box, b.box) : null;
+      // Candidates are defect pairs whose ink or frames meet: cheap geometry first, lineage only for those.
+      if (!OVERLAP_DEFECT[key] || (!hit && !intersection(a.e.bounds, b.e.bounds))) return;
+      if ((a.e.groupId && a.e.groupId === b.e.groupId) || lineage(a.e, b.e, s)) return;
+      if (!a.box || !b.box) return void unknown++; // unknown ink: precision over recall, skip
+      checked++;
       if (!hit || area(hit) < minArea || Math.min(hit.width, hit.height) < (key === "TS" ? card : minSide)) return;
-      if ((a.e.groupId && a.e.groupId === b.e.groupId) || lineage(a.e, b.e, s) || !OVERLAP_DEFECT[key](a.box, b.box, eps, card)) return;
+      if (!OVERLAP_DEFECT[key](a.box, b.box, eps, card)) return;
       const texts = [a, b].filter((x) => x.cls === "T");
       const basis = !texts.length ? "bounds" : texts.some((x) => x.basis === "estimate") ? "ink-estimate" : "ink-measured";
       findings.push({
@@ -202,7 +207,7 @@ const overlap: Rule = {
         }],
       });
     }));
-    return findings;
+    return unknown && !checked ? "insufficient-data" : findings;
   },
 };
 
@@ -252,9 +257,12 @@ const textOverflow: Rule = {
   check({ slide, scale, options }) {
     const s = slide!;
     const tol = (options.tolerance as number) * scale;
-    return textElements(s).flatMap((e): Finding[] => {
+    const texts = textElements(s).filter((e) => e.bounds.height > 0);
+    const judged = texts.filter((e) => e.style.autoShrink || e.content?.overflow !== undefined || e.content?.measured || estimateText(e));
+    if (texts.length && !judged.length) return "insufficient-data";
+    return judged.flatMap((e): Finding[] => {
       const { width, height } = e.bounds;
-      if (e.style.autoShrink || height <= 0) return [];
+      if (e.style.autoShrink) return [];
       const flag = (confidence: number, observed: Record<string, unknown>, expected: unknown): Finding[] => [{
         confidence,
         ...(confidence < 0.75 && { severity: "warning" as const }),

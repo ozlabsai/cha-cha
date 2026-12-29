@@ -38,3 +38,15 @@ test("family-count: pass at limit, fail above, outside design system", async () 
   assert.equal((await run(["A", "B", "C", "D"])).active.length, 1);
   assert.equal((await run(["inter", "Comic"], { designSystem })).active.length, 1);
 });
+
+test("typography rules report insufficient data, not a pass, when no text carries the needed style", async () => {
+  const bare = () => slide([text({}, { role: "body" }), text({}, { role: "body" })]);
+  for (const id of ["typography.scale-adherence", "typography.minimum-size", "typography.family-count"]) {
+    assert.deepEqual((await lint(bare(), id, { designSystem })).states, ["insufficient-data"], id);
+  }
+  // One evaluable candidate is enough for a verdict.
+  const mixed = slide([text({}, { role: "body" }), text({ fontSize: 28, fontFamily: "Inter" }, { role: "body" })]);
+  for (const id of ["typography.scale-adherence", "typography.minimum-size", "typography.family-count"]) {
+    assert.deepEqual((await lint(mixed, id, { designSystem })).states, ["pass"], id);
+  }
+});

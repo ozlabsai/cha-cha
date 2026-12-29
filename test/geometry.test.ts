@@ -222,3 +222,15 @@ test("overlap and tangency test geometry before lineage: deeply nested, disjoint
   assert.equal(r.diagnostics.length, 0);
   assert.ok(ms < 250, `took ${ms.toFixed(0)}ms`);
 });
+
+test("text-overflow and overlap report insufficient data when coinciding text has no size, ink or adapter verdict", async () => {
+  const bare = (content: object = {}) => slide([0, 1].map(() => el({ role: "body", bounds: { x: 100, y: 100, width: 100, height: 100 }, content: { text: "Hi", ...content } })));
+  assert.deepEqual((await lint(bare(), TO)).states, ["insufficient-data"]);
+  assert.deepEqual((await lint(bare(), OV)).states, ["insufficient-data"]);
+  assert.deepEqual((await lint(bare({ overflow: false }), TO)).states, ["pass"]); // adapter verdict is evaluable
+  assert.deepEqual((await lint(bare({ measured: { width: 30, height: 20 } }), OV)).states, ["fail"]);
+  // Unknown ink whose frame meets nothing is no candidate: still a pass.
+  const apart = slide([el({ bounds: { x: 100, y: 100, width: 100, height: 100 }, content: { text: "Hi" } }),
+    el({ bounds: { x: 900, y: 100, width: 100, height: 100 }, content: { text: "Hi" } })]);
+  assert.deepEqual((await lint(apart, OV)).states, ["pass"]);
+});
