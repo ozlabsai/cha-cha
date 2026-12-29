@@ -17,6 +17,13 @@ test("safe-margins: 3% default, 0.5px epsilon, bleed skipped", async () => {
   assert.equal((await run(0)).active.length, 0);
 });
 
+test("safe-margins: a suggestion by default, a warning when configured", async () => {
+  const s = slide([box(20)]);
+  assert.equal((await lint(s, "layout.safe-margins")).active[0].severity, "suggestion");
+  const warned = await lint(s, "layout.safe-margins", { rules: { "layout.safe-margins": "warning" } });
+  assert.equal(warned.active[0].severity, "warning");
+});
+
 test("safe-margins: footer page number in the margin band is skipped", async () => {
   const pageNumber = (role?: "navigation") => el({ role, bounds: { x: 1800, y: 1040, width: 60, height: 24 } });
   assert.equal((await lint(slide([pageNumber()]), "layout.safe-margins")).active.length, 1);

@@ -5,7 +5,9 @@ const safeMargins: Rule = {
   id: "layout.safe-margins",
   description: "Critical content is too close to the canvas edge.",
   kind: "heuristic",
-  defaultSeverity: "warning",
+  // ponytail: measured 10% precision (2 TP / 20) on 164 real slides, most hits a design's own 28-36px column inset.
+  // Policy: a heuristic under 50% over 10+ hits drops one step. Configure "warning" to restore it.
+  defaultSeverity: "suggestion",
   scope: "slide",
   detection: "deterministic",
   // ponytail: 3% is calibrated on one real design system's insets; configurable per deck. 0.02 cleared every
