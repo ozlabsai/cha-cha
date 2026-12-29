@@ -38,12 +38,16 @@ export async function applyFixes(
   const presentation = structuredClone(normalize(input));
   const max = RANK[opts.safety ?? "safe"];
   const result: FixResult = { presentation, applied: [], rejected: [] };
-  let before = (await analyze(presentation, config)).diagnostics;
+  const initial = (await analyze(presentation, config)).diagnostics;
+  // Validate on the touched slides only; deck rules still see the whole deck, the engine filters their findings.
+  const problemsOn = async (slides: string[]) => problems((await analyze(presentation, { ...config, slides })).diagnostics);
 
-  const todo = before.filter((d) => d.status === "active" && (!opts.diagnosticIds || opts.diagnosticIds.includes(d.id)));
+  const todo = initial.filter((d) => d.status === "active" && (!opts.diagnosticIds || opts.diagnosticIds.includes(d.id)));
   for (const d of todo) {
     const fix = d.suggestions.find((s) => RANK[s.safety] <= max && s.operations.length);
     if (!fix) continue;
+    const touched = [...new Set(fix.operations.map((o) => o.slideId))];
+    const old = opts.validate === false ? new Set<string>() : await problemsOn(touched);
     let undo: FixOperation[];
     try {
       undo = applyOperations(presentation, fix.operations);
@@ -52,17 +56,14 @@ export async function applyFixes(
       continue;
     }
     if (opts.validate === false) { result.applied.push({ diagnosticId: d.id, fix, undo }); continue; }
-    // ponytail: full re-analysis per fix; analyze only touched slides if decks get large.
-    const after = (await analyze(presentation, config)).diagnostics;
-    const old = problems(before);
-    const introduced = [...problems(after)].filter((k) => !old.has(k));
-    const resolved = !problems(after).has(key(d));
+    const after = await problemsOn(touched);
+    const introduced = [...after].filter((k) => !old.has(k));
+    const resolved = !after.has(key(d));
     if (introduced.length || !resolved) {
       applyOperations(presentation, undo);
       result.rejected.push({ diagnosticId: d.id, fix, reason: introduced.length ? `introduces ${introduced.join("; ")}` : "does not resolve the diagnostic" });
     } else {
       result.applied.push({ diagnosticId: d.id, fix, undo });
-      before = after;
     }
   }
   return result;
