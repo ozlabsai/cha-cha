@@ -23,6 +23,7 @@ export function applyOperations(p: Presentation, ops: FixOperation[]): FixOperat
     const el = p.slides.find((s) => s.id === op.slideId)?.elements.find((e) => e.id === op.elementId);
     if (!el) throw new Error(`fix targets unknown element ${op.slideId}/${op.elementId}`);
     if (op.op === "set-style") return el.style as Record<string, unknown>;
+    if (el.locked) throw new Error(`fix would ${op.op} locked element ${op.slideId}/${op.elementId}`);
     if (!Object.entries(op.to).every(([k, v]) => BOX.has(k) && Number.isFinite(v))) {
       throw new Error(`invalid ${op.op} of ${op.slideId}/${op.elementId}: ${JSON.stringify(op.to)}`);
     }
@@ -48,30 +49,36 @@ export async function applyFixes(
   const presentation = structuredClone(normalize(input));
   const max = RANK[opts.safety ?? "safe"];
   const result: FixResult = { presentation, applied: [], rejected: [] };
-  const initial = (await analyze(presentation, config)).diagnostics;
+  const initial = await analyze(presentation, config);
   // Validate on the touched slides only; deck rules still see the whole deck, the engine filters their findings.
-  const problemsOn = async (slides: string[]) => problems((await analyze(presentation, { ...config, slides })).diagnostics);
+  const analyzeOn = (slides: string[]) => analyze(presentation, { ...config, slides });
 
-  const todo = initial.filter((d) => d.status === "active" && (!opts.diagnosticIds || opts.diagnosticIds.includes(d.id)));
+  const todo = initial.diagnostics.filter((d) => d.status === "active" && (!opts.diagnosticIds || opts.diagnosticIds.includes(d.id)));
   for (const d of todo) {
     const fix = d.suggestions.find((s) => RANK[s.safety] <= max && s.operations.length);
     if (!fix) continue;
+    const reject = (reason: string) => result.rejected.push({ diagnosticId: d.id, fix, reason });
     const touched = [...new Set(fix.operations.map((o) => o.slideId))];
-    const old = opts.validate === false ? new Set<string>() : await problemsOn(touched);
+    const before = opts.validate === false ? initial : await analyzeOn(touched);
+    // An exception on this rule for a moved element marks its position as intended.
+    const exempt = fix.operations.find((o) => before.diagnostics.some((x) => x.status === "suppressed" && x.ruleId === d.ruleId &&
+      x.location.slideIds.includes(o.slideId) && x.location.elementIds?.includes(o.elementId)));
+    if (exempt) { reject(`moves ${exempt.elementId}, whose ${d.ruleId} finding has an exception`); continue; }
     let undo: FixOperation[];
     try {
       undo = applyOperations(presentation, fix.operations);
     } catch (err) {
-      result.rejected.push({ diagnosticId: d.id, fix, reason: (err as Error).message });
+      reject((err as Error).message);
       continue;
     }
     if (opts.validate === false) { result.applied.push({ diagnosticId: d.id, fix, undo }); continue; }
-    const after = await problemsOn(touched);
+    const old = problems(before.diagnostics);
+    const after = problems((await analyzeOn(touched)).diagnostics);
     const introduced = [...after].filter((k) => !old.has(k));
     const resolved = !after.has(key(d));
     if (introduced.length || !resolved) {
       applyOperations(presentation, undo);
-      result.rejected.push({ diagnosticId: d.id, fix, reason: introduced.length ? `introduces ${introduced.join("; ")}` : "does not resolve the diagnostic" });
+      reject(introduced.length ? `introduces ${introduced.join("; ")}` : "does not resolve the diagnostic");
     } else {
       result.applied.push({ diagnosticId: d.id, fix, undo });
     }

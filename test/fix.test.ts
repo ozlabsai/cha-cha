@@ -46,6 +46,8 @@ test("applyFixes: a fix on slide A is not rejected because of problems on other 
 /** A 100×100 "Hi" text box with a fixed id, as in the review repros. */
 const box = (id: string, x: number, y: number, p: Partial<Element> = {}) =>
   el({ id, bounds: { x, y, width: 100, height: 100 }, content: { text: "Hi" }, ...p });
+/** Unpainted shapes expose every anchor (text exposes one per axis), so near-alignment sees all edges. */
+const shape = (id: string, x: number, y: number, p: Partial<Element> = {}) => box(id, x, y, { type: "shape", content: {}, ...p });
 const one = (elements: Element[]) => deck([slide(elements, { id: "s" })]);
 const xy = (p: { slides: { elements: Element[] }[] }, id: string) => {
   const b = p.slides[0].elements.find((e) => e.id === id)!.bounds;
@@ -65,4 +67,24 @@ test("applyOperations: undo of a style change deletes keys that were absent, eve
   const undo = applyOperations(p, [{ op: "set-style", slideId: "s", elementId: "t", to: { color: "#000" } }]);
   applyOperations(p, JSON.parse(JSON.stringify(undo)));
   assert.deepEqual(p.slides[0].elements[0].style, {});
+});
+
+const col = () => [shape("a", 120, 100), shape("b", 120, 300), shape("c", 124, 500)];
+
+test("applyFixes never moves a locked element", async () => {
+  const [a, b, c] = col();
+  const r = await applyFixes(one([a, b, { ...c, locked: true }]));
+  assert.equal(r.applied.length, 0);
+  assert.deepEqual(xy(r.presentation, "c"), [124, 500]);
+  assert.match(r.rejected[0].reason, /locked/);
+});
+
+test("applyFixes leaves an element alone when its near-alignment finding has an exception, even as a moved descendant", async () => {
+  const kid = el({ id: "kid", type: "icon", parentId: "c", content: {}, bounds: { x: 164, y: 520, width: 40, height: 40 } });
+  const input = one([...col(), kid, shape("d", 160, 700), shape("f", 160, 900)]);
+  const r = await applyFixes(input, {}, { exceptions: [{ rule: NA, target: { elementId: "kid" }, reason: "intentional" }] });
+  assert.equal(r.applied.length, 0);
+  assert.deepEqual(xy(r.presentation, "kid"), [164, 520]);
+  assert.deepEqual(xy(r.presentation, "c"), [124, 500]);
+  assert.match(r.rejected[0].reason, /kid.*exception/);
 });
