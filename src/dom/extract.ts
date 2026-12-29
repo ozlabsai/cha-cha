@@ -38,19 +38,32 @@ const painted = (color: string) => (parseColor(color)?.[3] ?? 1) > 0;
 const sides = (cs: CSSStyleDeclaration, prop: (side: string) => string) => SIDES.map((s) => parseFloat(cs.getPropertyValue(prop(s))) || 0);
 const clips = (cs: CSSStyleDeclaration) => /hidden|clip/.test(cs.overflowX + cs.overflowY);
 
-/** Text in its own inline formatting context: a direct text node, or one inside inline descendants. */
-const hasInlineText = (el: Element): boolean => [...el.childNodes].some((n) =>
-  n.nodeType === 3 ? !!n.textContent?.trim() : n instanceof Element && getComputedStyle(n).display === "inline" && hasInlineText(n));
+/** el's own inline formatting context: text nodes, direct or inside inline descendants, and whether other boxes sit inside. */
+function ownRuns(el: Element, own = { runs: [] as Text[], text: "", mixed: false }) {
+  for (const n of el.childNodes) {
+    if (n.nodeType === 3) {
+      own.runs.push(n as Text);
+      own.text += n.textContent;
+    } else if (n instanceof Element) {
+      const { display } = getComputedStyle(n);
+      if (display === "inline" && n.localName !== "br") ownRuns(n, own);
+      else if (display !== "none") {
+        own.mixed ||= display !== "inline";
+        own.text += "\n"; // a line break or a box between runs separates words
+      }
+    }
+  }
+  return own;
+}
 
 function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementType | null {
   if (MEDIA[el.localName]) return MEDIA[el.localName];
   if (inText && cs.display === "inline") return null; // an inline run belongs to its text block
-  if (hasInlineText(el)) return "text";
+  if (ownRuns(el).runs.some((t) => t.data.trim())) return "text";
   // ponytail: gradient and bitmap backgrounds are pixels, not one fill color, so contrast can't trust them.
   if (cs.backgroundImage !== "none") return "image";
   if (painted(cs.backgroundColor) || sides(cs, (s) => `border-${s}-width`).some(Boolean) || cs.boxShadow !== "none") return "shape";
   return clips(cs) ? "group" : null; // an unpainted mask still cuts off its children
-
 }
 
 interface Parent { id?: string; path: string; opacity: number; z: number; inText: boolean }
@@ -108,18 +121,23 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
           textAlign: flip ? (align === "left" ? "right" : "left") : align,
           padding: top || right || bottom || left ? { top, right, bottom, left } : undefined,
         });
+        // Measure only this block's own runs: a nested block or positioned box is its own element.
+        const { runs, text, mixed } = ownRuns(el);
         const range = el.ownerDocument.createRange();
-        range.selectNodeContents(el);
-        const all = range.getBoundingClientRect(), first = range.getClientRects()[0];
+        const rects = runs.flatMap((t) => (range.selectNodeContents(t), [...range.getClientRects()]));
+        const extent = (from: "left" | "top", to: "right" | "bottom") =>
+          rects.length ? Math.max(...rects.map((r) => r[to])) - Math.min(...rects.map((r) => r[from])) : 0;
+        const first = rects[0];
         // Under tight leading the glyph content area overhangs each line box, and Chrome counts it in both the
         // scroll size and range rects. Measure line boxes instead: drop the overhang, (content area - line-height) / 2.
         // ponytail: content area read off the first rect, capped at 1.5em; mixed font sizes in one block are approximate.
         const overhang = first && lineH ? Math.max(0, (Math.min((first.height * layout) / screen, 1.5 * fontSize) - lineH) / 2) : 0;
         content = {
-          text: (el as HTMLElement).innerText,
-          measured: { width: round(all.width / screen), height: round(all.height / screen - (2 * overhang) / layout) },
-          // Inline boxes have no client/scroll size, so only block-level text gets the adapter overflow verdict.
-          overflow: cs.display === "inline" ? undefined
+          text: mixed ? text.replace(/\s+/g, " ").trim() : (el as HTMLElement).innerText,
+          measured: { width: round(extent("left", "right") / screen), height: round(extent("top", "bottom") / screen - (2 * overhang) / layout) },
+          // Inline boxes have no client/scroll size, and other boxes inside a block inflate it, so only
+          // block-level text-only boxes get the adapter overflow verdict. The rest fall back to the measured runs.
+          overflow: cs.display === "inline" || mixed ? undefined
             : el.scrollHeight - overhang > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
         };
       }
