@@ -19,6 +19,7 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
 
   const diagnostics: Diagnostic[] = [];
   const runs: RuleRun[] = [];
+  const blocking = new Set<Diagnostic>();
 
   async function run(rule: Rule, slide?: Slide) {
     const eff = resolve(rule, config, slide);
@@ -57,6 +58,8 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
       const ex = findException(rule, d, config.exceptions);
       if (ex) Object.assign(d, { status: "suppressed", suppressedBy: ex });
       else active++;
+      // spec §13.3: blocking uses the rule's native severity, never the configured display severity.
+      if (!ex && rule.kind === "invariant" && (f.severity ?? rule.defaultSeverity) === "error" && d.confidence >= 0.8) blocking.add(d);
       diagnostics.push(d);
     });
     record(active ? "fail" : findings.length ? "suppressed" : "pass");
@@ -72,10 +75,7 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
     (order.get(a.location.slideIds[0]) ?? 0) - (order.get(b.location.slideIds[0]) ?? 0) ||
     SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
 
-  const kinds = new Map(rules.map((r) => [r.id, r.kind]));
-  // spec §13.3: technical failures block regardless of any aesthetic quality.
-  const blockingIssues = diagnostics.filter((d) =>
-    d.status === "active" && d.severity === "error" && kinds.get(d.ruleId) === "invariant" && d.confidence >= 0.8);
+  const blockingIssues = diagnostics.filter((d) => blocking.has(d));
 
   return { diagnostics, runs, blockingIssues, technicallyValid: blockingIssues.length === 0, engineVersion: ENGINE_VERSION };
 }

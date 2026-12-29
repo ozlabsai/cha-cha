@@ -15,6 +15,8 @@ export function resolve(rule: Rule, config: Config, slide?: Slide): Effective {
   if (archetype) for (const o of config.overrides ?? []) if (o.archetype === archetype) layers.push(parse(o.rules[rule.id]));
   let eff: Effective = { severity: rule.defaultSeverity, options: { ...rule.defaultOptions } };
   for (const l of layers) eff = { severity: l.severity ?? eff.severity, options: { ...eff.options, ...l.options } };
+  // spec §13.3: config only changes how an invariant displays. It still runs; the engine blocks on native severity.
+  if (rule.kind === "invariant" && eff.severity === "off") eff.severity = "info";
   return eff;
 }
 
@@ -25,7 +27,7 @@ const ruleMatches = (pattern: string, id: string) =>
 export function findException(rule: Rule, d: Diagnostic, exceptions: RuleException[] = []): RuleException | undefined {
   return exceptions.find((ex) => {
     if (!ruleMatches(ex.rule, rule.id)) return false;
-    if (rule.kind === "invariant" && !ex.approved) return false;
+    if (rule.kind === "invariant" && ex.approved !== true) return false;
     const t = ex.target ?? {};
     // A targeted exception only covers findings wholly on its slide, never a deck finding spanning others.
     if (t.slideId && !d.location.slideIds.every((id) => id === t.slideId)) return false;
