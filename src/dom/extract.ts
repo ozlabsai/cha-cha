@@ -150,7 +150,8 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
   return {
     id: slide.getAttribute(opts.slideIdAttr ?? CHA.slide) || `slide-${index}`,
     index, width, height: len(slide.offsetHeight),
-    background: { color: cs.backgroundColor, image: cs.backgroundImage === "none" ? undefined : cs.backgroundImage },
+    // An image or gradient paints over the color, so the backdrop is unknown without pixels.
+    background: cs.backgroundImage === "none" ? { color: cs.backgroundColor } : { image: cs.backgroundImage },
     elements,
     context: archetype ? { archetype } : undefined,
   };
