@@ -105,3 +105,14 @@ test("applyFixes applies both snaps of an element that is off on x and on y", as
   assert.equal(r.applied.length, 2);
   assert.deepEqual(xy(r.presentation, "t"), [120, 500]);
 });
+
+test("applyFixes re-checks each fix after earlier ones: a snap that would now collide is not applied", async () => {
+  // Each icon snap alone leaves 3px clear; both together overlap by 5px (icon×icon is not an overlap finding).
+  const icon = (id: string, x: number) => box(id, x, 500, { type: "icon", content: {} });
+  const input = one([shape("a", 128, 100), shape("b", 128, 300), shape("c", 223, 100), shape("d", 223, 300), icon("i", 120), icon("j", 231)]);
+  const r = await applyFixes(input);
+  const [ix] = xy(r.presentation, "i"), [jx] = xy(r.presentation, "j");
+  assert.equal(r.applied.length, 1);
+  assert.ok(ix + 100 <= jx, `icons collide: i at ${ix}, j at ${jx}`);
+  assert.match(r.rejected[0].reason, /no longer safe/);
+});
