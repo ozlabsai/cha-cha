@@ -189,3 +189,17 @@ test("distortion: stretched image fails, proportional passes, missing data repor
   assert.deepEqual((await lint(slide([img(500)]), id)).states, ["insufficient-data"]);
   assert.deepEqual((await lint(slide([el({ bounds: { x: 0, y: 0, width: 10, height: 10 } })]), id)).states, ["not-applicable"]);
 });
+
+test("inclusive thresholds survive floating-point noise (exact boundary flags or passes; just outside does the opposite)", async () => {
+  const img = (width: number) => slide([el({ type: "image", bounds: { x: 100, y: 100, width, height: 100 }, content: { intrinsic: { width: 100, height: 100 } } })]);
+  for (const w of [102, 98]) assert.equal((await lint(img(w), "geometry.distortion")).active.length, 0, `2% at ${w}`);
+  for (const w of [102.1, 97.9]) assert.equal((await lint(img(w), "geometry.distortion")).active.length, 1, `>2% at ${w}`);
+
+  // 1280 wide: 1 ref px = 2/3 px. Near-alignment flags offsets in [2, 8] ref px.
+  const run = (refOff: number) =>
+    lint(slide(column([80, 80, 80 + (refOff * 2) / 3], 400, 66, [100, 300, 500]), { width: 1280, height: 720 }), NA);
+  assert.equal((await run(2)).active.length, 1, "exactly 2 ref px");
+  assert.equal((await run(8)).active.length, 1, "exactly 8 ref px");
+  assert.equal((await run(1.9)).active.length, 0, "1.9 ref px");
+  assert.equal((await run(8.1)).active.length, 0, "8.1 ref px");
+});

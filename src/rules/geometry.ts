@@ -8,6 +8,8 @@ import type { Box, Element, Finding, FixSuggestion, Rule, Slide } from "../types
 const at = (slide: Slide, ...els: Element[]) =>
   ({ slideIds: [slide.id], elementIds: els.map((e) => e.id), bounds: els.map((e) => e.bounds) });
 const r2 = (n: number) => +n.toFixed(2);
+/** a ≤ b, forgiving float noise relative to the operands (thresholds scaled by 2/3 are inexact). */
+const le = (a: number, b: number) => a <= b + 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 /** One is an ancestor of the other. */
 const lineage = (a: Element, b: Element, s: Slide) => ancestors(a, s).includes(b) || ancestors(b, s).includes(a);
 /** Has a visible fill or stroke, so its edges read as edges. */
@@ -35,7 +37,7 @@ function cluster(points: { v: number; e: Element }[], tol: number) {
   const groups: (typeof points)[] = [];
   for (const p of [...points].sort((a, b) => a.v - b.v)) {
     const g = groups.at(-1);
-    if (g && p.v - g.at(-1)!.v <= tol) g.push(p);
+    if (g && le(p.v - g.at(-1)!.v, tol)) g.push(p);
     else groups.push([p]);
   }
   return groups.map((g) => ({ v: (g[(g.length - 1) >> 1].v + g[g.length >> 1].v) / 2, members: g.map((p) => p.e) }));
@@ -68,21 +70,21 @@ const nearAlignment: Rule = {
       if ((e.parentId && e.parentId === r.parentId) || (e.groupId && e.groupId === r.groupId)) return "sibling";
       if (e.role && e.type === r.type && e.role === r.role) return "same-role";
       const { dx, dy } = gaps(e.bounds, r.bounds);
-      return Math.max(0, axis === "x" ? dy : dx) <= near ? "proximity" : null;
+      return le(Math.max(0, axis === "x" ? dy : dx), near) ? "proximity" : null;
     };
 
     const findings: Finding[] = [];
     for (const e of els) for (const axis of ["x", "y"] as const) {
       const mine = anchorOf.get(e)!;
       const edges = EDGES[axis].filter((k) => mine[k] !== undefined);
-      const exact = edges.map((k) => els.filter((o) => o !== e && Math.abs((anchorOf.get(o)![k] ?? Infinity) - mine[k]!) <= tol));
+      const exact = edges.map((k) => els.filter((o) => o !== e && le(Math.abs((anchorOf.get(o)![k] ?? Infinity) - mine[k]!), tol)));
       const ownGroup = [e, ...exact.reduce((a, b) => (b.length > a.length ? b : a), [])];
       const own = ownGroup.length;
 
       const hits = edges.flatMap((edge) => {
         const a = mine[edge]!;
-        const cands = clusters[edge].filter((c) => !c.members.includes(e) && Math.abs(c.v - a) >= lo &&
-          Math.abs(c.v - a) <= hi && c.members.some((r) => relation(e, r, axis)));
+        const cands = clusters[edge].filter((c) => !c.members.includes(e) && le(lo, Math.abs(c.v - a)) &&
+          le(Math.abs(c.v - a), hi) && c.members.some((r) => relation(e, r, axis)));
         if (!cands.length) return [];
         const best = cands.reduce((p, q) => (q.members.length > p.members.length ? q : p));
         const support = best.members.length;
@@ -224,11 +226,11 @@ const tangency: Rule = {
       const axis = dx > 0 && dy < 0 ? "x" : dy > 0 && dx < 0 ? "y" : null;
       if (!axis) return [];
       const [d, cross, extent] = axis === "x" ? [dx, -dy, "height"] as const : [dy, -dx, "width"] as const;
-      if (d <= abut || d > maxGap || cross < (options.minCrossOverlap as number) * Math.min(a.bounds[extent], b.bounds[extent])) return [];
+      if (le(d, abut) || !le(d, maxGap) || cross < (options.minCrossOverlap as number) * Math.min(a.bounds[extent], b.bounds[extent])) return [];
       return [{ a, b, axis, d }];
     }));
     // A repeated gap is a gutter, not an accident.
-    return pairs.filter((p) => !pairs.some((q) => q !== p && Math.abs(q.d - p.d) <= gutter)).map(({ a, b, axis, d }): Finding => ({
+    return pairs.filter((p) => !pairs.some((q) => q !== p && le(Math.abs(q.d - p.d), gutter))).map(({ a, b, axis, d }): Finding => ({
       confidence: d <= 6 * scale ? 0.8 : 0.6,
       location: at(s, a, b),
       message: `${a.id} and ${b.id} are ${r2(d)}px apart: almost touching`,
@@ -265,7 +267,7 @@ const textOverflow: Rule = {
       const c = e.content!;
       if (c.overflow !== undefined) return c.overflow ? flag(1, { basis: "adapter" }, { overflow: false }) : [];
       if (c.measured) {
-        const fits = c.measured.height <= height + tol && c.measured.width <= width + tol;
+        const fits = le(c.measured.height, height + tol) && le(c.measured.width, width + tol);
         return fits ? [] : flag(1, { basis: "measured", ...c.measured }, { width, height });
       }
       const est = estimateText(e);
@@ -296,7 +298,7 @@ const outOfBounds: Rule = {
     return eligible(s).flatMap((e): Finding[] => {
       const b = e.bounds;
       const past = { left: -b.x, top: -b.y, right: right(b) - s.width, bottom: bottom(b) - s.height };
-      const sides = Object.entries(past).filter(([, d]) => d > tol);
+      const sides = Object.entries(past).filter(([, d]) => !le(d, tol));
       if (!sides.length) return [];
       // An image or shape touching two canvas edges is most likely a deliberate bleed.
       const bleed = (e.type === "image" || e.type === "shape") && Object.values(past).filter((d) => d >= 0).length >= 2;
@@ -354,7 +356,7 @@ const distortion: Rule = {
     return sized.flatMap((e): Finding[] => {
       const { width, height } = e.content!.intrinsic!;
       const rendered = e.bounds.width / e.bounds.height, intrinsic = width / height;
-      if (Math.abs(rendered / intrinsic - 1) <= (options.tolerance as number)) return [];
+      if (le(Math.abs(rendered / intrinsic - 1), options.tolerance as number)) return [];
       return [{
         confidence: 1,
         location: at(s, e),
