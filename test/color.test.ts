@@ -35,3 +35,23 @@ test("text-contrast: the background is what sits behind the ink, not the empty t
   assert.deepEqual((await run(59.27)).states, ["pass"]);
   assert.deepEqual((await run(350)).states, ["insufficient-data"]); // ink straddles the card edge
 });
+
+test("text-contrast: glyph opacity fades the text, slide imagery is unknown until an opaque fill covers it", async () => {
+  const faded = await lint(slide([text("#000000", { opacity: 0.1 })]), id);
+  assert.equal(faded.active.length, 1);
+  assert.equal(faded.active[0].evidence[0].observed, 1.25);
+
+  const gradient = { color: "#ffffff", image: "linear-gradient(#000, #000)" };
+  assert.deepEqual((await lint(slide([text("#ffffff")], { background: gradient }), id)).states, ["insufficient-data"]);
+  const card = el({ bounds, type: "shape", zIndex: 1, style: { fill: "#000000" } });
+  assert.deepEqual((await lint(slide([card, text("#ffffff")], { background: gradient }), id)).states, ["pass"]);
+});
+
+test("text-contrast: a translucent text box composites fill and glyphs as one layer", async () => {
+  // White on a black box at 50% over white: glyphs stay white, the box reads mid-grey, 3.98:1 (large text needs 3).
+  // Fading fill and glyphs separately would give 2.17:1.
+  const box = text("#ffffff", { fill: "#000000", opacity: 0.5, fontSize: 24 });
+  assert.deepEqual((await lint(slide([box]), id)).states, ["pass"]);
+  const small = await lint(slide([text("#ffffff", { fill: "#000000", opacity: 0.5 })]), id);
+  assert.equal(small.active[0].evidence[0].observed, 3.98);
+});
