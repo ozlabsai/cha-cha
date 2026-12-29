@@ -36,6 +36,7 @@ const round = (v: number) => Math.round(v * 100) / 100;
 /** Unparseable colors (e.g. oklch) count as painted; computed `transparent` is rgba(0, 0, 0, 0). */
 const painted = (color: string) => (parseColor(color)?.[3] ?? 1) > 0;
 const sides = (cs: CSSStyleDeclaration, prop: (side: string) => string) => SIDES.map((s) => parseFloat(cs.getPropertyValue(prop(s))) || 0);
+const clips = (cs: CSSStyleDeclaration) => /hidden|clip/.test(cs.overflowX + cs.overflowY);
 
 /** Text in its own inline formatting context: a direct text node, or one inside inline descendants. */
 const hasInlineText = (el: Element): boolean => [...el.childNodes].some((n) =>
@@ -48,7 +49,8 @@ function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementT
   // ponytail: gradient and bitmap backgrounds are pixels, not one fill color, so contrast can't trust them.
   if (cs.backgroundImage !== "none") return "image";
   if (painted(cs.backgroundColor) || sides(cs, (s) => `border-${s}-width`).some(Boolean) || cs.boxShadow !== "none") return "shape";
-  return null;
+  return clips(cs) ? "group" : null; // an unpainted mask still cuts off its children
+
 }
 
 interface Parent { id?: string; path: string; opacity: number; z: number; inText: boolean }
@@ -84,7 +86,7 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
       const style: ElementStyle = {};
       if (painted(cs.backgroundColor)) style.fill = cs.backgroundColor;
       if (opacity < 1) style.opacity = round(opacity);
-      if (/hidden|clip/.test(cs.overflowX + cs.overflowY)) style.clip = true;
+      if (clips(cs)) style.clip = true;
       const radius = cs.borderTopLeftRadius;
       if (!radius.includes("%") && parseFloat(radius)) style.radius = len(parseFloat(radius));
       const stroked = border.findIndex(Boolean);
