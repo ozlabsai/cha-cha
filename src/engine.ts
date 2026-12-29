@@ -20,6 +20,7 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
   const diagnostics: Diagnostic[] = [];
   const runs: RuleRun[] = [];
   const blocking = new Set<Diagnostic>();
+  let incomplete = false;
 
   async function run(rule: Rule, slide?: Slide) {
     const eff = resolve(rule, config, slide);
@@ -36,6 +37,7 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
     try {
       result = await rule.check(ctx);
     } catch (err) {
+      incomplete ||= rule.kind === "invariant";
       return record("execution-error", err instanceof Error ? err.message : String(err));
     }
     if (typeof result === "string") return record(result);
@@ -77,7 +79,9 @@ export async function analyze(input: unknown, config: Config = {}, rules: Rule[]
 
   const blockingIssues = diagnostics.filter((d) => blocking.has(d));
 
-  return { diagnostics, runs, blockingIssues, technicallyValid: blockingIssues.length === 0, engineVersion: ENGINE_VERSION };
+  // An invariant that could not run leaves the analysis incomplete, and incomplete is never certified clean.
+  const technicallyValid = blockingIssues.length === 0 && !incomplete;
+  return { diagnostics, runs, blockingIssues, technicallyValid, engineVersion: ENGINE_VERSION };
 }
 
 /** Incremental: analyze one slide (deck rules still see the full deck). */
