@@ -1,4 +1,4 @@
-import { bottom, contentElements, projectionOverlap, right } from "../geometry.ts";
+import { ancestors, bottom, contentElements, eligible, gap, intersection, projectionOverlap, right } from "../geometry.ts";
 import type { Element, Finding, Rule } from "../types.ts";
 
 const safeMargins: Rule = {
@@ -72,4 +72,64 @@ const spacingSystem: Rule = {
   },
 };
 
-export const layoutRules: Rule[] = [safeMargins, spacingSystem];
+/** Widest edge of the members' minimum spanning tree (Prim, O(n²)): the largest gap holding the group together. */
+function widestLink(els: Element[]) {
+  const dist = els.map((e) => gap(els[0].bounds, e.bounds)), from = els.map(() => 0), done = els.map((_, i) => i === 0);
+  let widest = { d: 0, pair: [els[0], els[0]] };
+  for (let k = 1; k < els.length; k++) {
+    const j = dist.reduce((best, d, i) => (!done[i] && (best < 0 || d < dist[best]) ? i : best), -1);
+    done[j] = true;
+    if (dist[j] >= widest.d) widest = { d: dist[j], pair: [els[from[j]], els[j]] };
+    els.forEach((e, i) => {
+      const d = gap(els[j].bounds, e.bounds);
+      if (!done[i] && d < dist[i]) [dist[i], from[i]] = [d, j];
+    });
+  }
+  return widest;
+}
+
+const groupSpacing: Rule = {
+  id: "layout.group-spacing",
+  description: "A group's members sit farther apart than the group sits from its neighbors.",
+  kind: "heuristic",
+  defaultSeverity: "warning",
+  scope: "slide",
+  detection: "deterministic",
+  defaultOptions: { ratio: 1.2, minDifference: 8 },
+  check({ slide, scale, options }) {
+    const s = slide!;
+    const els = eligible(s);
+    const groups = new Map<string, Element[]>();
+    for (const e of els) if (e.groupId) groups.set(e.groupId, [...(groups.get(e.groupId) ?? []), e]);
+    return [...groups].flatMap(([groupId, members]): Finding[] => {
+      if (members.length < 2) return [];
+      const outsiders = els.filter((o) => !members.includes(o) && o.type !== "line" && o.type !== "connector" &&
+        !members.some((m) => ancestors(m, s).includes(o) || intersection(m.bounds, o.bounds)));
+      if (!outsiders.length) return [];
+      const intra = widestLink(members);
+      let ext = { d: Infinity, pair: [members[0], outsiders[0]] };
+      for (const m of members) for (const o of outsiders) {
+        const d = gap(m.bounds, o.bounds);
+        if (d < ext.d) ext = { d, pair: [m, o] };
+      }
+      if (intra.d < (options.ratio as number) * ext.d || intra.d - ext.d < (options.minDifference as number) * scale) return [];
+      const ids = (list: Element[]) => list.map((e) => e.id);
+      return [{
+        confidence: 0.75,
+        location: { slideIds: [s.id], elementIds: ids(members), bounds: members.map((m) => m.bounds) },
+        message: `Group ${groupId} is looser inside (${+intra.d.toFixed(1)}px) than to ${ext.pair[1].id} (${+ext.d.toFixed(1)}px)`,
+        explanation: "Proximity signals belonging; a gap inside the group wider than the gap outside it breaks the grouping.",
+        evidence: [{
+          type: "group-spacing",
+          observed: {
+            groupId, memberIds: ids(members), intraGap: +intra.d.toFixed(2), intraPair: ids(intra.pair),
+            extGap: +ext.d.toFixed(2), extPair: ids(ext.pair), ratio: +(intra.d / ext.d).toFixed(2),
+          },
+          expected: { maxRatio: options.ratio },
+        }],
+      }];
+    });
+  },
+};
+
+export const layoutRules: Rule[] = [safeMargins, spacingSystem, groupSpacing];
