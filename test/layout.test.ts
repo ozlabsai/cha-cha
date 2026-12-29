@@ -4,12 +4,35 @@ import { el, lint, slide } from "./helpers.ts";
 
 const box = (x: number, y = 200) => el({ bounds: { x, y, width: 100, height: 100 } });
 
-test("safe-margins: pass, boundary, fail, bleed skipped", async () => {
-  const run = (x: number) => lint(slide([box(x)]), "layout.safe-margins");
+test("safe-margins: 3% default, 0.5px epsilon, bleed skipped", async () => {
+  const run = (x: number, y = 200) => lint(slide([box(x, y)]), "layout.safe-margins");
+  // 1920×1080: margins are 57.6 horizontal, 32.4 vertical.
   assert.equal((await run(300)).active.length, 0);
-  assert.equal((await run(96)).active.length, 0);
-  assert.equal((await run(95)).active.length, 1);
+  assert.equal((await run(60)).active.length, 0); // inside the old 5% band, fine at 3%
+  assert.equal((await run(57.6)).active.length, 0); // exactly on the margin
+  assert.equal((await run(57.2)).active.length, 0); // within the epsilon
+  assert.equal((await run(57)).active.length, 1);
+  assert.equal((await run(300, 32)).active.length, 0);
+  assert.equal((await run(300, 31.8)).active.length, 1);
   assert.equal((await run(0)).active.length, 0);
+});
+
+test("safe-margins: footer page number in the margin band is skipped", async () => {
+  const pageNumber = (role?: "navigation") => el({ role, bounds: { x: 1800, y: 1040, width: 60, height: 24 } });
+  assert.equal((await lint(slide([pageNumber()]), "layout.safe-margins")).active.length, 1);
+  assert.equal((await lint(slide([pageNumber("navigation")]), "layout.safe-margins")).active.length, 0);
+});
+
+test("safe-margins: measured text is tested by its ink, not its block box", async () => {
+  // A short left-aligned label in a panel-wide box: the box reaches the right margin, the glyphs end far earlier.
+  const label = (measured?: { width: number; height: number }) =>
+    el({ bounds: { x: 100, y: 200, width: 1790, height: 40 }, content: { text: "Panel inset", measured } });
+  const run = (e: ReturnType<typeof label>) => lint(slide([e]), "layout.safe-margins");
+  assert.equal((await run(label())).active.length, 1);
+  const ok = await run(label({ width: 400, height: 40 }));
+  assert.equal(ok.active.length, 0);
+  const right = await run(el({ ...label({ width: 400, height: 40 }), style: { textAlign: "right" } }));
+  assert.equal(right.active.length, 1); // right-aligned ink sits on the block's right edge
 });
 
 test("spacing-system: token, tolerance, off-token, no tokens", async () => {

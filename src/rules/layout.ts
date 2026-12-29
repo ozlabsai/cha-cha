@@ -1,4 +1,4 @@
-import { ancestors, bottom, contentElements, eligible, gap, intersection, projectionOverlap, right } from "../geometry.ts";
+import { ancestors, bottom, contentElements, eligible, gap, inkBox, intersection, projectionOverlap, right } from "../geometry.ts";
 import type { Element, Finding, Rule } from "../types.ts";
 
 const safeMargins: Rule = {
@@ -8,16 +8,22 @@ const safeMargins: Rule = {
   defaultSeverity: "warning",
   scope: "slide",
   detection: "deterministic",
-  defaultOptions: { horizontalRatio: 0.05, verticalRatio: 0.05 },
+  // ponytail: 3% is calibrated on one real design system's insets; configurable per deck. 0.02 cleared every
+  // false positive there but risks overfitting to that one system.
+  defaultOptions: { horizontalRatio: 0.03, verticalRatio: 0.03 },
   excludedArchetypes: ["manifesto", "gallery"],
-  check({ slide, options }) {
+  check({ slide, options, scale }) {
     const { width, height } = slide!;
-    const mx = width * (options.horizontalRatio as number);
-    const my = height * (options.verticalRatio as number);
-    return contentElements(slide!).flatMap((e): Finding[] => {
-      const b = e.bounds;
+    const eps = 0.5 * scale; // an element sitting exactly on the margin passes despite sub-pixel layout
+    const mx = width * (options.horizontalRatio as number) - eps;
+    const my = height * (options.verticalRatio as number) - eps;
+    // Page numbers and footers belong in the margin band.
+    return contentElements(slide!).filter((e) => e.role !== "navigation").flatMap((e): Finding[] => {
       // Touching or crossing the edge is bleed / out-of-bounds, handled elsewhere.
-      if (b.x <= 0 || b.y <= 0 || right(b) >= width || bottom(b) >= height) return [];
+      const { x, y, width: w, height: h } = e.bounds;
+      if (x <= 0 || y <= 0 || x + w >= width || y + h >= height) return [];
+      // Measured text: test where the glyphs sit, not the (often much wider) block box.
+      const b = e.content?.measured ? inkBox(e)!.box : e.bounds;
       const distances = { left: b.x, right: width - right(b), top: b.y, bottom: height - bottom(b) };
       const sides = Object.entries(distances).filter(([side, d]) => d < (side === "left" || side === "right" ? mx : my));
       if (!sides.length) return [];
@@ -26,7 +32,7 @@ const safeMargins: Rule = {
         location: { slideIds: [slide!.id], elementIds: [e.id], bounds: [b] },
         message: `Content intrudes into the ${sides.map(([s]) => s).join("/")} safe margin`,
         explanation: "Content near the edge feels cramped and may be cropped by projectors or displays.",
-        evidence: [{ type: "margin", observed: Object.fromEntries(sides), expected: { horizontal: mx, vertical: my } }],
+        evidence: [{ type: "margin", observed: Object.fromEntries(sides), expected: { horizontal: mx + eps, vertical: my + eps } }],
       }];
     });
   },
