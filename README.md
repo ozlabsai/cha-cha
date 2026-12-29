@@ -59,7 +59,7 @@ cha-cha fix   <deck.json> [--config cha-cha.json] [--out fixed.json]
 | --- | --- |
 | `0` | No active `error` diagnostic and the deck is technically valid. |
 | `1` | At least one active `error` diagnostic, or the deck is not technically valid. |
-| `2` | Usage error, unreadable file, bad JSON, an invalid deck such as `slides[0]: width/height must be positive numbers`, or an unknown id in `--slides`. |
+| `2` | Usage error, unreadable file, bad JSON, an invalid deck or config such as `slides[0].width must be a finite positive number`, or an unknown id in `--slides`. |
 
 ### Node API
 
@@ -101,21 +101,21 @@ A deck is a `Presentation`. This is the smallest useful deck:
 }
 ```
 
-cha-cha rejects a deck, with exit code `2` or an `InputError`, when a slide has no string `id`, no positive `width` and `height`, or no `elements` array. It also rejects an element with no string `id` or no finite `bounds`, and duplicate ids. It fills `zIndex` from array order, `visible` as `true`, and `style` as `{}`.
+cha-cha validates the deck before any rule runs, and rejects bad input with exit code `2` or an `InputError` whose message names the field, such as `slides[0].elements[2].style.fontSize must be a finite number > 0`. A slide needs a string `id`, a finite positive `width` and `height`, and an `elements` array. An element needs a string `id` and finite `bounds`. Ids must be unique. Optional fields must have the right shape when present: numbers such as `zIndex`, `style.fontSize`, `style.opacity` (0 to 1), and `content.measured` must be finite, `type` must be an element type, and object fields must be objects. A malformed value is an error, never read as absent. cha-cha fills `zIndex` from array order, `visible` as `true`, and `style` as `{}`.
 
 Coordinates are pixels in the slide's own space, with the origin at the top left. Thresholds are defined on a 1920-wide slide and scale by `slide.width / 1920`.
 
 | Field | What it drives |
 | --- | --- |
 | `slide.context.archetype` | Word budgets and per-archetype config. One of `cover`, `manifesto`, `section-divider`, `hero-metric`, `standard-content`, `comparison`, `process`, `architecture`, `data-visualization`, `timeline`, `team`, `gallery`, `financial-table`, `appendix`. |
-| `slide.background.color` | The base color for contrast. |
+| `slide.background.color` | The base color for contrast. Colors are hex, `rgb()`, `rgba()`, `oklab()`, or `oklch()`. A `slide.background.image` makes the base unknown. |
 | `element.type` | `text`, `shape`, `image`, `icon`, `line`, `connector`, `chart`, `table`, `diagram`, `video`, `group`, or `vector`. Rules pick elements by type. |
 | `element.role` | `title`, `body`, `caption`, `source`, and others in `SemanticRole`. Sets the minimum font size. `source`, `navigation`, and `annotation` text is left out of word counts. `decoration` excludes the element from content rules. |
 | `element.parentId` | Nesting. Rules skip ancestor and descendant pairs. A parent with `style.clip` clips its children. |
 | `element.groupId` | Elements that belong together, for `layout.group-spacing`. |
 | `element.decorative` | Excludes the element from content rules. |
 | `element.visible`, `element.rotation` | Hidden or rotated elements are skipped. |
-| `element.locked` | `true` means fixes never move or change this element. |
+| `element.locked` | `true` means fixes never move or resize this element. |
 | `element.style` | `fontSize`, `fontFamily`, `fontWeight`, `lineHeight` (a multiple of `fontSize`), `color`, `fill`, `opacity`, `padding`, `clip`, `stroke`, `textAlign`, `verticalAlign`, and `autoShrink` (skips the overflow check). |
 | `element.content.text`, `content.paragraphs` | Text. Paragraphs carry `bullet` and `level` for the list rules. |
 | `element.content.overflow` | Overflow that your renderer observed. `geometry.text-overflow` trusts it first. |
@@ -131,7 +131,7 @@ Coordinates are pixels in the slide's own space, with the origin at the top left
 | Field | Meaning |
 | --- | --- |
 | `diagnostics` | Every finding, sorted by slide, then by severity. |
-| `runs` | One entry per rule per slide, with `state`: `pass`, `fail`, `not-applicable`, `insufficient-data`, `suppressed`, or `execution-error`. |
+| `runs` | One entry per rule per slide, with `state`: `pass`, `fail`, `not-applicable`, `insufficient-data`, `suppressed`, or `execution-error`. `insufficient-data` means the rule had something to judge but no input it could use, such as text with no font size. It is not a pass. |
 | `blockingIssues` | Diagnostics from `invariant` rules that are `error` at the rule's own severity, have confidence 0.8 or more, and are not suppressed by an approved exception. Config severities don't change this list. |
 | `technicallyValid` | `true` when `blockingIssues` is empty and no `invariant` rule ended in `execution-error`. |
 | `engineVersion` | The engine version string. |
@@ -170,9 +170,11 @@ Pass a config with `--config` or as the second argument to `analyze`:
 | `context.delivery` | Overrides the deck's delivery. |
 | `slides` | Lint only these slide ids, the same as `--slides`. An unknown id is an input error. |
 
-`invariant` rules can't be turned off by a severity setting. Setting one to `"off"` or to a lower severity changes only how its diagnostics display. The rule still runs, and `blockingIssues` and `technicallyValid` use the rule's own severity. The only way to suppress an invariant diagnostic is an exception with `"approved": true`, the boolean. Any other value, or no value, leaves the diagnostic active.
+cha-cha validates the config like the deck, and rejects a bad one naming the field, such as `config.exceptions[0].reason must be a string`.
 
-A deck rule can report one diagnostic that collects several slides or elements, such as one off-system color used in three places. A targeted exception suppresses that diagnostic only when its target covers every occurrence.
+`invariant` rules can't be turned off by a severity setting. Setting one to a lower severity changes only how its diagnostics display, and `"off"` displays them as `info`. The rule still runs, and `blockingIssues` and `technicallyValid` use the rule's own severity. The only way to suppress an invariant diagnostic is an exception with `"approved": true`, the boolean. Any other value, or no value, leaves the diagnostic active.
+
+A diagnostic can name several elements, such as an overlapping pair, or several slides, such as one off-system color used on three slides. Exceptions suppress it only when they cover all of it: each element it names is targeted by a matching exception, or one matching exception has no `elementId` and its `slideId`, if set, matches every slide. An `elementId` target never covers a diagnostic that spans slides, because element ids are unique only within a slide.
 
 ## Fixes
 
@@ -184,11 +186,11 @@ cha-cha fix examples/deck.json --out fixed.json
 applied 1 fix(es), rejected 0 → fixed.json
 ```
 
-`fix` applies only fixes marked `safe`. It applies each fix and analyzes the deck again. It keeps the fix only when the target diagnostic is gone and no new `error` or `warning` appears. Otherwise it rolls the fix back and prints the diagnostic as skipped, with the reason.
+`fix` applies only fixes marked `safe`, one at a time. Before each fix it analyzes the deck again and acts on the finding's current fix, because an earlier fix may have resolved the finding or changed its fix. After each fix it analyzes again, and keeps the fix only when the target diagnostic is gone and nothing got worse: no new `warning` or `error`, no finding raised in severity, and no new blocking issue. Blocking is judged by the rule's own severity, so a config downgrade can't hide one. Otherwise it rolls the fix back and prints the diagnostic as skipped, with the reason.
 
-A fix is a list of operations: `move` or `resize` change `bounds`, and `set-style` changes `style`. Today only `geometry.near-alignment` suggests fixes. Fixes never move or change an element with `locked: true`. A fix is marked `review` instead of `safe` when the alignment only wins a tie-break, when the element already aligns with others, or when the move creates an overlap or pushes the element off the canvas.
+A fix is a list of operations: `move` or `resize` change `bounds`, and `set-style` changes `style`. A batch that fails partway writes nothing. Today only `geometry.near-alignment` suggests fixes, and its fix moves the element together with its descendants. Fixes never move or resize an element with `locked: true`. They also never move an element when an exception suppresses its finding from the same rule, because the exception marks its position as intended. A fix is marked `review` instead of `safe` when the alignment only wins a tie-break, when the element already aligns with others, or when the move creates an overlap or pushes the element off the canvas.
 
-From code, `applyFixes` returns undo operations, and `revertFixes` rolls them back:
+From code, `applyFixes` returns undo operations, and `revertFixes` rolls them back. Both return a normalized copy of the deck and leave their input unchanged:
 
 ```js
 import { applyFixes, revertFixes } from "cha-cha";
@@ -197,7 +199,7 @@ const { presentation, applied, rejected } = await applyFixes(deck, { safety: "sa
 const original = revertFixes(presentation, applied);
 ```
 
-`applyFixes(deck, opts, config)` takes `safety` (`"safe"`, `"review"`, or `"unsafe"`, the highest level to apply), `diagnosticIds` to fix only those diagnostics, and `validate: false` to skip the re-analysis. It does not change its input.
+`applyFixes(deck, opts, config)` takes `safety` (`"safe"`, `"review"`, or `"unsafe"`, the highest level to apply), `diagnosticIds` to fix only those diagnostics, and `validate: false` to skip the re-analysis.
 
 ## React and the browser
 
@@ -252,11 +254,14 @@ This slide logs `geometry.text-overflow Text in summary overflows its box`, beca
 
 How extraction works:
 
-- Coordinates are relative to the slide root, in the slide's own CSS pixels. cha-cha undoes CSS transforms, so a 1920-wide slide scaled to fit a 1280-wide window still reads as 1920 wide.
-- An element becomes an `image`, `vector`, `video`, or `table` by its tag. It becomes `text` when it holds its own text, and a `shape` when it paints a background, border, or shadow. Elements that paint nothing are skipped unless they carry a `data-cha-*` attribute.
-- `geometry.text-overflow` uses the DOM's own overflow result, so DOM findings get confidence 1.
+- Coordinates are relative to the slide root, in the slide's own CSS pixels. cha-cha undoes CSS transforms on each axis, so a 1920-wide slide scaled to fit a 1280-wide window still reads as 1920 wide.
+- An element becomes an `image`, `vector`, `video`, or `table` by its tag (a `<canvas>` is an `image`). It becomes `text` when it holds its own text, an `image` when it has a `background-image`, and a `shape` when it paints a background color, border, or shadow. An unpainted element with `overflow: hidden` or `clip` becomes a `group`, because it still clips its children. Other elements that paint nothing are skipped unless they carry a `data-cha-*` attribute or match a `roles` selector.
+- A text element measures only its own words, including inline children such as `<b>`. A nested block is its own element.
+- `geometry.text-overflow` uses the DOM's own overflow result for block-level text, so those findings get confidence 1.
+- CSS rotation, from `transform` or `rotate`, carries onto the element and its descendants. Geometry rules skip rotated elements.
+- A slide with a background image or gradient has no single background color, so text placed directly on it gets no contrast verdict.
 - An `<img>` gets its natural size only with `object-fit: fill`. Other `object-fit` values keep the aspect ratio, so there is no distortion to report.
-- Slides with zero width, such as `display: none` slides in a one-at-a-time viewer, are skipped. Render every slide to lint the whole deck.
+- Slides with zero size, such as `display: none` slides in a one-at-a-time viewer, are skipped. Render every slide to lint the whole deck.
 - Wait for fonts and images to load before you lint. Text size changes when a web font arrives.
 
 ### Existing markup without `data-cha-*`
@@ -270,6 +275,7 @@ const result = await lintDom(document, {}, {
   slideSelector: ".deck-slide",
   slideIdAttr: "data-id",
   archetypeAttr: "data-layout",
+  archetypes: { "big-number": "hero-metric" },
   canvasWidth: 1920,
   roles: [
     [".deck-title", "title"],
@@ -284,6 +290,7 @@ const result = await lintDom(document, {}, {
 | `slideSelector` | `[data-cha-slide]` | Selects slide roots. |
 | `slideIdAttr` | `data-cha-slide` | Attribute that holds the slide id. |
 | `archetypeAttr` | `data-cha-archetype` | Attribute that holds the archetype. |
+| `archetypes` | none | Maps your markup's layout names to cha-cha archetypes. Unmapped values pass through as they are. |
 | `roles` | none | `[selector, role]` pairs. The first match wins, and `data-cha-role` overrides it. A matched element is always extracted. |
 | `canvasWidth` | The slide's layout width | The width that coordinates scale to. Set it when slides lay out at a different size than the design, for example with container units. |
 
@@ -295,19 +302,19 @@ Kinds:
 
 - `invariant`: the slide is broken. These rules default to `error` and can block. Config can't turn them off. Only an `approved` exception suppresses them.
 - `design-contract`: the slide deviates from your `designSystem`. Without tokens, the run is `insufficient-data`.
-- `heuristic`: a judgment call. These rules default to `warning`.
+- `heuristic`: a judgment call. These rules default to `warning`, except `layout.safe-margins`, which defaults to `suggestion` because it was right on only 2 of 20 findings on 164 real slides. Set it to `"warning"` to restore the old default.
 
 | Rule | Kind | Default | What it catches | Default options |
 | --- | --- | --- | --- | --- |
 | `geometry.out-of-bounds` | invariant | error | Content extends past the canvas. An image or shape that touches two canvas edges is treated as a bleed and reported as a warning. | `tolerance: 1` |
-| `geometry.clipping` | invariant | error | Content extends past a clipping ancestor and is cut off. | `tolerance: 1` |
+| `geometry.clipping` | invariant | error | Content extends past a clipping ancestor and is cut off. Text without a fill or border is judged by its glyphs, not its box. | `tolerance: 1` |
 | `geometry.text-overflow` | invariant | error | Text does not fit its box. Findings from an estimate below confidence 0.75 are warnings. | `tolerance: 1` |
 | `geometry.overlap` | invariant | error | Content elements collide. Captions inside an image and members of one group are allowed. | `minArea: 100`, `minSide: 4`, `cardDepth: 8`, `epsilon: 1` |
 | `geometry.distortion` | invariant | error | An image is stretched away from its intrinsic aspect ratio. | `tolerance: 0.02` |
-| `color.text-contrast` | invariant | error | Insufficient foreground and background contrast, using WCAG ratios. | `normalText: 4.5`, `largeText: 3` |
-| `geometry.near-alignment` | heuristic | warning | An element sits a few pixels off an alignment its neighbors share. Suggests a fix. | `tolerance: 0.5`, `minOffset: 2`, `maxOffset: 8`, `proximity: 240` |
+| `color.text-contrast` | invariant | error | Insufficient foreground and background contrast, using WCAG ratios, against the layers under the text's glyphs. Opacity fades the text. Text over an image, a gradient, or a layer edge gets no verdict. | `normalText: 4.5`, `largeText: 3` |
+| `geometry.near-alignment` | heuristic | warning | An element sits a few pixels off an alignment its neighbors share. Suggests a fix. Skips `navigation`, and doesn't relate nearby elements that sit in different painted panels. | `tolerance: 0.5`, `minOffset: 2`, `maxOffset: 8`, `proximity: 240` |
 | `geometry.tangency` | heuristic | warning | Two visible edges almost touch. A gap that repeats is treated as a gutter. | `abut: 0.5`, `maxGap: 12`, `gutterTolerance: 1`, `minCrossOverlap: 0.25` |
-| `layout.safe-margins` | heuristic | warning | Content is too close to the canvas edge. Skipped for `manifesto` and `gallery`. | `horizontalRatio: 0.05`, `verticalRatio: 0.05` |
+| `layout.safe-margins` | heuristic | suggestion | Content is too close to the canvas edge. Text is judged by its glyphs. Skips `navigation` (footers and page numbers) and `manifesto` and `gallery` slides. | `horizontalRatio: 0.03`, `verticalRatio: 0.03` |
 | `layout.group-spacing` | heuristic | warning | A group's members sit farther apart than the group sits from its neighbors. | `ratio: 1.2`, `minDifference: 8` |
 | `typography.minimum-size` | heuristic | warning | Text is too small for its role and delivery. | `bodyPx: 28`, `secondaryPx: 24`, `captionPx: 18`, `sourcePx: 14` |
 | `typography.family-count` | heuristic | warning | Too many font families on one slide, or a family outside `designSystem.fontFamilies`. | `maxFamilies: 3` |
@@ -342,16 +349,16 @@ npm run bench                   # benchmark, 30 runs per case; add -- --quick fo
 cd examples/react-deck && npm install && npm run e2e   # browser e2e in headless Chromium
 ```
 
-Measured speed, from [`bench/RESULTS.md`](bench/RESULTS.md). It uses synthetic 1920×1080 decks of 100 slides. Each number is the median of 30 runs on an Apple M4 Pro with Node 24.22.3, at commit `d1bb02e`.
+Measured speed, from [`bench/RESULTS.md`](bench/RESULTS.md). It uses synthetic 1920×1080 decks of 100 slides. Each number is the median over several 30-run benchmarks on an Apple M4 Pro with Node 24.22.3, at commit `07397d1`.
 
 | Case | Median |
 | --- | --- |
-| Full analysis, 30 elements per slide | 0.92 ms per slide |
-| `analyzeSlide`, one slide of 30 elements | 1.98 ms |
-| Full analysis, 80 elements per slide | 14.9 ms per slide |
-| `applyFixes`, 30 slides with one fix each | 910 ms |
+| Full analysis, 30 elements per slide | 0.30 ms per slide |
+| `analyzeSlide`, one slide of 30 elements | 2.9 ms |
+| Full analysis, 80 elements per slide | 1.27 ms per slide |
+| `applyFixes`, 30 slides with one fix each | 97 ms |
 
-The pairwise geometry rules grow faster than linearly with elements per slide. `applyFixes` analyzes the whole deck again for every fix. `bench/RESULTS.md` explains both.
+Every `analyze` validates the whole deck first, so `analyzeSlide` and `applyFixes` pay for the deck's size as well as their slides. `bench/RESULTS.md` breaks down where the time goes.
 
 ## License
 
