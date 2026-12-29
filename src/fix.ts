@@ -12,18 +12,28 @@ export interface FixResult {
   rejected: { diagnosticId: string; fix: FixSuggestion; reason: string }[];
 }
 
-/** Applies ops in place; returns inverse ops. */
+const BOX = new Set(["x", "y", "width", "height"]);
+
+/**
+ * Applies ops in place and returns their inverse. Checks every op before writing, so a bad batch changes nothing.
+ * A null value deletes the key: the inverse records keys that were absent as null, which survives JSON.
+ */
 export function applyOperations(p: Presentation, ops: FixOperation[]): FixOperation[] {
-  const undo: FixOperation[] = [];
-  for (const op of ops) {
+  const targets = ops.map((op) => {
     const el = p.slides.find((s) => s.id === op.slideId)?.elements.find((e) => e.id === op.elementId);
     if (!el) throw new Error(`fix targets unknown element ${op.slideId}/${op.elementId}`);
-    const target = (op.op === "set-style" ? el.style : el.bounds) as unknown as Record<string, unknown>;
-    const prev = Object.fromEntries(Object.keys(op.to).map((k) => [k, target[k]]));
-    Object.assign(target, op.to);
-    undo.unshift({ ...op, to: prev });
-  }
-  return undo;
+    if (op.op === "set-style") return el.style as Record<string, unknown>;
+    if (!Object.entries(op.to).every(([k, v]) => BOX.has(k) && Number.isFinite(v))) {
+      throw new Error(`invalid ${op.op} of ${op.slideId}/${op.elementId}: ${JSON.stringify(op.to)}`);
+    }
+    return el.bounds as unknown as Record<string, unknown>;
+  });
+  return ops.map((op, i) => {
+    const target = targets[i];
+    const prev = Object.fromEntries(Object.keys(op.to).map((k) => [k, target[k] ?? null]));
+    for (const [k, v] of Object.entries(op.to)) if (v == null) delete target[k]; else target[k] = v;
+    return { ...op, to: prev };
+  }).reverse();
 }
 
 const key = (d: Diagnostic) => `${d.ruleId}|${d.location.slideIds.join(",")}|${[...(d.location.elementIds ?? [])].sort().join(",")}`;
