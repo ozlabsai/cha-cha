@@ -1,7 +1,7 @@
 // Fix application with validate-after-fix and undo (spec §12).
 import { analyze } from "./engine.ts";
 import { normalize } from "./normalize.ts";
-import type { Config, Diagnostic, FixOperation, FixSuggestion, Presentation } from "./types.ts";
+import type { AnalysisResult, Config, Diagnostic, FixOperation, FixSuggestion, Presentation } from "./types.ts";
 
 const RANK = { safe: 0, review: 1, unsafe: 2 } as const;
 
@@ -38,8 +38,22 @@ export function applyOperations(p: Presentation, ops: FixOperation[]): FixOperat
 }
 
 const key = (d: Diagnostic) => `${d.ruleId}|${d.location.slideIds.join(",")}|${[...(d.location.elementIds ?? [])].sort().join(",")}`;
-const problems = (ds: Diagnostic[]) =>
-  new Set(ds.filter((d) => d.status === "active" && (d.severity === "error" || d.severity === "warning")).map(key));
+const LEVEL = ["info", "suggestion", "warning", "error"];
+const PROBLEM = LEVEL.indexOf("warning"), BLOCKING = LEVEL.length;
+/**
+ * The worst level of each active finding: its displayed severity, or BLOCKING when it blocks. Blocking follows native
+ * severity (spec §13.3), so a config downgrade cannot hide a new blocker. A rule that crashed blocks too: it leaves the
+ * analysis incomplete.
+ */
+function levels(r: AnalysisResult) {
+  const blocking = new Set(r.blockingIssues);
+  const out = new Map<string, number>();
+  for (const d of r.diagnostics) {
+    if (d.status === "active") out.set(key(d), Math.max(blocking.has(d) ? BLOCKING : LEVEL.indexOf(d.severity), out.get(key(d)) ?? -1));
+  }
+  for (const run of r.runs) if (run.state === "execution-error") out.set(`${run.ruleId}|${run.slideId ?? "deck"}|execution-error`, BLOCKING);
+  return out;
+}
 
 export async function applyFixes(
   input: unknown,
@@ -72,9 +86,9 @@ export async function applyFixes(
       continue;
     }
     if (opts.validate === false) { result.applied.push({ diagnosticId: d.id, fix, undo }); continue; }
-    const old = problems(before.diagnostics);
-    const after = problems((await analyzeOn(touched)).diagnostics);
-    const introduced = [...after].filter((k) => !old.has(k));
+    const old = levels(before);
+    const after = levels(await analyzeOn(touched));
+    const introduced = [...after].filter(([k, l]) => l >= PROBLEM && l > (old.get(k) ?? -1)).map(([k]) => k);
     const resolved = !after.has(key(d));
     if (introduced.length || !resolved) {
       applyOperations(presentation, undo);

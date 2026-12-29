@@ -88,3 +88,14 @@ test("applyFixes leaves an element alone when its near-alignment finding has an 
   assert.deepEqual(xy(r.presentation, "c"), [124, 500]);
   assert.match(r.rejected[0].reason, /kid.*exception/);
 });
+
+test("applyFixes rejects a snap that turns a warning into a blocker, even when config displays the rule as info", async () => {
+  // Snapping the image off x=0 ends its two-edge bleed: its out-of-bounds warning becomes a blocking error.
+  const input = one([shape("a", 4, 200), shape("b", 4, 400), box("i", 0, -10, { type: "image", content: {} })]);
+  for (const config of [{}, { rules: { "geometry.out-of-bounds": "info" as const } }]) {
+    const r = await applyFixes(input, {}, config);
+    assert.equal(r.applied.length, 0);
+    assert.deepEqual(xy(r.presentation, "i"), [0, -10]);
+    assert.match(r.rejected[0].reason, /introduces geometry\.out-of-bounds/);
+  }
+});
