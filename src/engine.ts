@@ -1,0 +1,83 @@
+import { findException, resolve } from "./config.ts";
+import { REFERENCE_WIDTH } from "./geometry.ts";
+import { normalize } from "./normalize.ts";
+import { allRules } from "./rules/index.ts";
+import type {
+  AnalysisResult, Config, Diagnostic, Presentation, Rule, RuleContext, RuleRun, Severity, Slide,
+} from "./types.ts";
+
+export const ENGINE_VERSION = "0.1.0";
+const SEVERITY_ORDER: Severity[] = ["error", "warning", "suggestion", "info"];
+
+/** Runs every applicable rule (spec §9.2 stages 1–3, 6–7, 10–11 for deterministic rules). */
+export async function analyze(input: unknown, config: Config = {}, rules: Rule[] = allRules): Promise<AnalysisResult> {
+  const presentation = normalize(input);
+  const designSystem = { ...presentation.designSystem, ...config.designSystem };
+  const delivery = config.context?.delivery ?? presentation.context?.delivery ?? "screen-share";
+  const slides = config.slides ? presentation.slides.filter((s) => config.slides!.includes(s.id)) : presentation.slides;
+
+  const diagnostics: Diagnostic[] = [];
+  const runs: RuleRun[] = [];
+
+  async function run(rule: Rule, slide?: Slide) {
+    const eff = resolve(rule, config, slide);
+    const record = (state: RuleRun["state"], error?: string) => runs.push({ ruleId: rule.id, slideId: slide?.id, state, error });
+    if (eff.severity === "off") return record("suppressed");
+    const archetype = slide?.context?.archetype;
+    if (archetype && rule.excludedArchetypes?.includes(archetype)) return record("not-applicable");
+
+    const ctx: RuleContext = {
+      presentation, designSystem, delivery, slide,
+      scale: (slide ?? slides[0])?.width / REFERENCE_WIDTH || 1, options: eff.options,
+    };
+    let result;
+    try {
+      result = await rule.check(ctx);
+    } catch (err) {
+      return record("execution-error", err instanceof Error ? err.message : String(err));
+    }
+    if (typeof result === "string") return record(result);
+
+    // Deck rules see the whole deck; keep only findings touching the selected slides.
+    const selected = new Set(slides.map((s) => s.id));
+    const findings = result.filter((f) => f.location.slideIds.some((id) => selected.has(id)));
+    let active = 0;
+    findings.forEach((f, n) => {
+      const d: Diagnostic = {
+        id: `${rule.id}:${slide?.id ?? "deck"}:${n}`,
+        ruleId: rule.id,
+        severity: f.severity ?? eff.severity as Severity,
+        scope: rule.scope,
+        status: "active",
+        suggestions: [],
+        ...f,
+      };
+      const ex = findException(rule, d, config.exceptions);
+      if (ex) Object.assign(d, { status: "suppressed", suppressedBy: ex });
+      else active++;
+      diagnostics.push(d);
+    });
+    record(active ? "fail" : findings.length ? "suppressed" : "pass");
+  }
+
+  for (const rule of rules) {
+    if (rule.scope === "deck") await run(rule);
+    else for (const slide of slides) await run(rule, slide);
+  }
+
+  const order = new Map(slides.map((s) => [s.id, s.index]));
+  diagnostics.sort((a, b) =>
+    (order.get(a.location.slideIds[0]) ?? 0) - (order.get(b.location.slideIds[0]) ?? 0) ||
+    SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
+
+  const kinds = new Map(rules.map((r) => [r.id, r.kind]));
+  // spec §13.3: technical failures block regardless of any aesthetic quality.
+  const blockingIssues = diagnostics.filter((d) =>
+    d.status === "active" && d.severity === "error" && kinds.get(d.ruleId) === "invariant" && d.confidence >= 0.8);
+
+  return { diagnostics, runs, blockingIssues, technicallyValid: blockingIssues.length === 0, engineVersion: ENGINE_VERSION };
+}
+
+/** Incremental: analyze one slide (deck rules still see the full deck). */
+export const analyzeSlide = (input: Presentation, slideId: string, config: Config = {}) =>
+  analyze(input, { ...config, slides: [slideId] });

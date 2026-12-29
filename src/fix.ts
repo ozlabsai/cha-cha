@@ -1,0 +1,76 @@
+// Fix application with validate-after-fix and undo (spec §12).
+import { analyze } from "./engine.ts";
+import { normalize } from "./normalize.ts";
+import type { Config, Diagnostic, FixOperation, FixSuggestion, Presentation } from "./types.ts";
+
+const RANK = { safe: 0, review: 1, unsafe: 2 } as const;
+
+export interface AppliedFix { diagnosticId: string; fix: FixSuggestion; undo: FixOperation[] }
+export interface FixResult {
+  presentation: Presentation;
+  applied: AppliedFix[];
+  rejected: { diagnosticId: string; fix: FixSuggestion; reason: string }[];
+}
+
+/** Applies ops in place; returns inverse ops. */
+export function applyOperations(p: Presentation, ops: FixOperation[]): FixOperation[] {
+  const undo: FixOperation[] = [];
+  for (const op of ops) {
+    const el = p.slides.find((s) => s.id === op.slideId)?.elements.find((e) => e.id === op.elementId);
+    if (!el) throw new Error(`fix targets unknown element ${op.slideId}/${op.elementId}`);
+    const target = (op.op === "set-style" ? el.style : el.bounds) as unknown as Record<string, unknown>;
+    const prev = Object.fromEntries(Object.keys(op.to).map((k) => [k, target[k]]));
+    Object.assign(target, op.to);
+    undo.unshift({ ...op, to: prev });
+  }
+  return undo;
+}
+
+const key = (d: Diagnostic) => `${d.ruleId}|${d.location.slideIds.join(",")}|${[...(d.location.elementIds ?? [])].sort().join(",")}`;
+const problems = (ds: Diagnostic[]) =>
+  new Set(ds.filter((d) => d.status === "active" && (d.severity === "error" || d.severity === "warning")).map(key));
+
+export async function applyFixes(
+  input: unknown,
+  opts: { diagnosticIds?: string[]; safety?: keyof typeof RANK; validate?: boolean } = {},
+  config: Config = {},
+): Promise<FixResult> {
+  const presentation = structuredClone(normalize(input));
+  const max = RANK[opts.safety ?? "safe"];
+  const result: FixResult = { presentation, applied: [], rejected: [] };
+  let before = (await analyze(presentation, config)).diagnostics;
+
+  const todo = before.filter((d) => d.status === "active" && (!opts.diagnosticIds || opts.diagnosticIds.includes(d.id)));
+  for (const d of todo) {
+    const fix = d.suggestions.find((s) => RANK[s.safety] <= max && s.operations.length);
+    if (!fix) continue;
+    let undo: FixOperation[];
+    try {
+      undo = applyOperations(presentation, fix.operations);
+    } catch (err) {
+      result.rejected.push({ diagnosticId: d.id, fix, reason: (err as Error).message });
+      continue;
+    }
+    if (opts.validate === false) { result.applied.push({ diagnosticId: d.id, fix, undo }); continue; }
+    // ponytail: full re-analysis per fix; analyze only touched slides if decks get large.
+    const after = (await analyze(presentation, config)).diagnostics;
+    const old = problems(before);
+    const introduced = [...problems(after)].filter((k) => !old.has(k));
+    const resolved = !problems(after).has(key(d));
+    if (introduced.length || !resolved) {
+      applyOperations(presentation, undo);
+      result.rejected.push({ diagnosticId: d.id, fix, reason: introduced.length ? `introduces ${introduced.join("; ")}` : "does not resolve the diagnostic" });
+    } else {
+      result.applied.push({ diagnosticId: d.id, fix, undo });
+      before = after;
+    }
+  }
+  return result;
+}
+
+/** Roll back applied fixes (newest first). */
+export function revertFixes(p: Presentation, applied: AppliedFix[]): Presentation {
+  const out = structuredClone(p);
+  for (const a of [...applied].reverse()) applyOperations(out, a.undo);
+  return out;
+}

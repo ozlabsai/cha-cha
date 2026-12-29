@@ -1,0 +1,18 @@
+{
+  "name": "slidelint",
+  "version": "0.1.0",
+  "description": "Context-aware design linter for presentations",
+  "type": "module",
+  "bin": { "slidelint": "./bin/slidelint.js" },
+  "exports": "./src/index.ts",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
