@@ -21,6 +21,8 @@ export interface ExtractOptions {
   roles?: Array<[selector: string, role: SemanticRole]>;
   /** Logical canvas width that coordinates and lengths scale to. Default: the slide's layout width. */
   canvasWidth?: number;
+  /** Raw `archetypeAttr` value → archetype, for markup that names its own layouts. Unmapped values pass through. */
+  archetypes?: Record<string, Archetype>;
 }
 
 const MEDIA: Record<string, ElementType> = { img: "image", svg: "vector", video: "video", canvas: "image", table: "table" };
@@ -174,7 +176,9 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
   walk(slide, { path: "", opacity: 1, z: 0, rotation: 0, inText: false });
 
   const cs = getComputedStyle(slide);
-  const archetype = slide.getAttribute(opts.archetypeAttr ?? CHA.archetype) as Archetype | null;
+  const raw = slide.getAttribute(opts.archetypeAttr ?? CHA.archetype);
+  // Own keys only: page markup must not reach Object.prototype ("constructor", "__proto__").
+  const archetype = (raw && opts.archetypes && Object.hasOwn(opts.archetypes, raw) ? opts.archetypes[raw] : raw) as Archetype | null;
   return {
     id: slide.getAttribute(opts.slideIdAttr ?? CHA.slide) || `slide-${index}`,
     index, width, height: round(height),

@@ -89,18 +89,18 @@ try {
       console.log(`not ok - ${label}\n#   ${err.message.replace(/\s+/g, " ").slice(0, 300)}`);
     }
   };
-  const slide = (html, style = "", id = "s") =>
-    `<section data-cha-slide="${id}" style="width:1920px;height:1080px;position:relative;background:white;font:32px/40px Arial;${style}">${html}</section>`;
-  const lintHtml = (html) => page.evaluate(async (html) => {
+  const slide = (html, style = "", id = "s", attrs = "") =>
+    `<section data-cha-slide="${id}" ${attrs} style="width:1920px;height:1080px;position:relative;background:white;font:32px/40px Arial;${style}">${html}</section>`;
+  const lintHtml = (html, opts) => page.evaluate(async ({ html, opts }) => {
     const host = document.body.appendChild(document.createElement("div"));
     host.innerHTML = html;
     await Promise.all([...host.querySelectorAll("img")].map((img) => img.decode()));
     try {
-      return { deck: window.chacha.extractDeck(host), result: await window.chacha.lintDom(host) };
+      return { deck: window.chacha.extractDeck(host, opts), result: await window.chacha.lintDom(host, undefined, opts) };
     } finally {
       host.remove();
     }
-  }, html);
+  }, { html, opts });
   const diags = (result, ruleId) => result.diagnostics.filter((d) => d.ruleId === ruleId);
   const words = (slide) => slide.elements.reduce((n, e) => n + (e.content?.text?.split(/\s+/).filter(Boolean).length ?? 0), 0);
 
@@ -167,6 +167,14 @@ try {
     const { bounds } = deck.slides[0].elements[0];
     assert.ok(near(bounds.width, 200) && near(bounds.height, 100), JSON.stringify(bounds));
     return `bounds ${JSON.stringify(bounds)}`;
+  });
+
+  await check("ExtractOptions.archetypes maps layout names, unmapped values pass through", async () => {
+    const layouts = ["numbers", "cover", "constructor"];
+    const { deck } = await lintHtml(layouts.map((l) => slide("", "", l, `data-cha-archetype="${l}"`)).join(""), { archetypes: { numbers: "hero-metric" } });
+    const read = deck.slides.map((s) => s.context?.archetype);
+    assert.deepEqual(read, ["hero-metric", "cover", "constructor"]);
+    return layouts.map((l, i) => `${l} → ${read[i]}`).join(", ");
   });
 
   assert.deepEqual(failures, [], "review repro cases failed");
