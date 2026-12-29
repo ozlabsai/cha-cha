@@ -1,0 +1,164 @@
+// DOM adapter: reads slides the app already rendered into the Presentation model. Pure read, no DOM writes.
+import { parseColor } from "../color.ts";
+import type {
+  Archetype, Box, Element as SlideElement, ElementContent, ElementStyle, ElementType, Presentation, SemanticRole, Slide,
+} from "../types.ts";
+
+/** The data-cha-* intent attributes (frozen contract). */
+export const CHA = {
+  slide: "data-cha-slide", archetype: "data-cha-archetype", role: "data-cha-role",
+  id: "data-cha-id", decorative: "data-cha-decorative", group: "data-cha-group",
+} as const;
+
+export interface ExtractOptions {
+  /** Selects slide roots. Default `[data-cha-slide]`. */
+  slideSelector?: string;
+  /** Attribute holding the slide id. Default `data-cha-slide`; empty or missing gives `slide-<index>`. */
+  slideIdAttr?: string;
+  /** Attribute holding the archetype. Default `data-cha-archetype`. */
+  archetypeAttr?: string;
+  /** CSS selector → role, first match wins; `data-cha-role` overrides. Matched nodes are always extracted. */
+  roles?: Array<[selector: string, role: SemanticRole]>;
+  /** Logical canvas width that coordinates and lengths scale to. Default: the slide's layout width. */
+  canvasWidth?: number;
+}
+
+const MEDIA: Record<string, ElementType> = { img: "image", svg: "vector", video: "video", canvas: "image", table: "table" };
+/** Their children are not laid-out boxes. */
+const LEAF = new Set(["img", "svg", "video", "canvas"]);
+const SIDES = ["top", "right", "bottom", "left"] as const;
+const ALIGN: Record<string, ElementStyle["textAlign"]> = {
+  left: "left", right: "right", center: "center", justify: "justify", "-webkit-center": "center", start: "left", end: "right",
+};
+const NOWHERE: Box = { x: 0, y: 0, width: 0, height: 0 };
+
+const round = (v: number) => Math.round(v * 100) / 100;
+/** Unparseable colors (e.g. oklch) count as painted; computed `transparent` is rgba(0, 0, 0, 0). */
+const painted = (color: string) => (parseColor(color)?.[3] ?? 1) > 0;
+const sides = (cs: CSSStyleDeclaration, prop: (side: string) => string) => SIDES.map((s) => parseFloat(cs.getPropertyValue(prop(s))) || 0);
+
+/** Text in its own inline formatting context: a direct text node, or one inside inline descendants. */
+const hasInlineText = (el: Element): boolean => [...el.childNodes].some((n) =>
+  n.nodeType === 3 ? !!n.textContent?.trim() : n instanceof Element && getComputedStyle(n).display === "inline" && hasInlineText(n));
+
+function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementType | null {
+  if (MEDIA[el.localName]) return MEDIA[el.localName];
+  if (inText && cs.display === "inline") return null; // an inline run belongs to its text block
+  if (hasInlineText(el)) return "text";
+  // ponytail: gradient and bitmap backgrounds are pixels, not one fill color, so contrast can't trust them.
+  if (cs.backgroundImage !== "none") return "image";
+  if (painted(cs.backgroundColor) || sides(cs, (s) => `border-${s}-width`).some(Boolean) || cs.boxShadow !== "none") return "shape";
+  return null;
+}
+
+interface Parent { id?: string; path: string; opacity: number; z: number; inText: boolean }
+
+function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): Slide {
+  const width = opts.canvasWidth ?? slide.offsetWidth;
+  const layout = slide.offsetWidth / width; // layout px per canvas px (container-unit decks)
+  const origin = slide.getBoundingClientRect();
+  const screen = origin.width / width; // screen px per canvas px (adds scale-to-fit transforms)
+  const len = (px: number) => round(px / layout);
+  const box = (r: DOMRect): Box => ({
+    x: round((r.left - origin.left) / screen), y: round((r.top - origin.top) / screen),
+    width: round(r.width / screen), height: round(r.height / screen),
+  });
+  const elements: SlideElement[] = [];
+
+  const walk = (parent: Element, ctx: Parent) => [...parent.children].forEach((el, i) => {
+    const cs = getComputedStyle(el);
+    const shown = cs.display !== "none";
+    const role = (el.getAttribute(CHA.role) || opts.roles?.find(([sel]) => el.matches(sel))?.[1]) as SemanticRole | undefined;
+    const intent = !!role || [CHA.id, CHA.decorative, CHA.group].some((a) => el.hasAttribute(a));
+    if (!shown && !intent) return; // nothing rendered, nothing asked for
+
+    const path = `${ctx.path}${el.localName}:${i}`;
+    const opacity = shown ? ctx.opacity * Number(cs.opacity) : 0;
+    const z = cs.zIndex === "auto" ? ctx.z : ctx.z + Number(cs.zIndex);
+    const type = kindOf(el, cs, ctx.inText) ?? (intent ? "group" : null);
+    let id = ctx.id;
+    if (type) {
+      id = el.getAttribute(CHA.id) || path;
+      const bounds = shown ? box(el.getBoundingClientRect()) : NOWHERE;
+      const border = sides(cs, (s) => `border-${s}-width`);
+      const style: ElementStyle = {};
+      if (painted(cs.backgroundColor)) style.fill = cs.backgroundColor;
+      if (opacity < 1) style.opacity = round(opacity);
+      if (/hidden|clip/.test(cs.overflowX + cs.overflowY)) style.clip = true;
+      const radius = cs.borderTopLeftRadius;
+      if (!radius.includes("%") && parseFloat(radius)) style.radius = len(parseFloat(radius));
+      const stroked = border.findIndex(Boolean);
+      if (stroked >= 0) style.stroke = cs.getPropertyValue(`border-${SIDES[stroked]}-color`);
+
+      let content: ElementContent | undefined;
+      if (type === "text") {
+        const fontSize = parseFloat(cs.fontSize), lineH = parseFloat(cs.lineHeight); // layout px; lineH NaN for "normal"
+        // Text inset = padding + border: style.padding is where the text frame starts.
+        const [top, right, bottom, left] = sides(cs, (s) => `padding-${s}`).map((p, k) => len(p + border[k]));
+        const align = ALIGN[cs.textAlign];
+        const flip = cs.direction === "rtl" && /^(start|end)$/.test(cs.textAlign);
+        Object.assign(style, {
+          fontSize: len(fontSize),
+          fontFamily: cs.fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, ""),
+          fontWeight: Number(cs.fontWeight),
+          lineHeight: round(lineH / fontSize) || undefined,
+          color: cs.color,
+          textAlign: flip ? (align === "left" ? "right" : "left") : align,
+          padding: top || right || bottom || left ? { top, right, bottom, left } : undefined,
+        });
+        const range = el.ownerDocument.createRange();
+        range.selectNodeContents(el);
+        const all = range.getBoundingClientRect(), first = range.getClientRects()[0];
+        // Under tight leading the glyph content area overhangs each line box, and Chrome counts it in both the
+        // scroll size and range rects. Measure line boxes instead: drop the overhang, (content area - line-height) / 2.
+        // ponytail: content area read off the first rect, capped at 1.5em; mixed font sizes in one block are approximate.
+        const overhang = first && lineH ? Math.max(0, (Math.min((first.height * layout) / screen, 1.5 * fontSize) - lineH) / 2) : 0;
+        content = {
+          text: (el as HTMLElement).innerText,
+          measured: { width: round(all.width / screen), height: round(all.height / screen - (2 * overhang) / layout) },
+          // Inline boxes have no client/scroll size, so only block-level text gets the adapter overflow verdict.
+          overflow: cs.display === "inline" ? undefined
+            : el.scrollHeight - overhang > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+        };
+      }
+      const img = el.localName === "img" ? (el as HTMLImageElement) : null;
+      // object-fit other than fill keeps the aspect ratio by construction: no distortion to report.
+      if (img?.naturalWidth && cs.objectFit === "fill") content = { intrinsic: { width: img.naturalWidth, height: img.naturalHeight } };
+
+      const decorative = el.getAttribute(CHA.decorative);
+      elements.push({
+        id, type, role, bounds,
+        // ponytail: paint order ≈ z-index layer then document order; ignores stacking-context nesting rules.
+        zIndex: z * 1e6 + elements.length,
+        style, content,
+        parentId: ctx.id,
+        groupId: el.getAttribute(CHA.group) || undefined,
+        visible: opacity > 0 && cs.visibility === "visible",
+        decorative: decorative !== null && decorative !== "false" ? true : undefined,
+      });
+    }
+    if (shown && !LEAF.has(el.localName)) {
+      walk(el, { id, path: `${path}/`, opacity, z, inText: type === "text" || (ctx.inText && cs.display === "inline") });
+    }
+  });
+  walk(slide, { path: "", opacity: 1, z: 0, inText: false });
+
+  const cs = getComputedStyle(slide);
+  const archetype = slide.getAttribute(opts.archetypeAttr ?? CHA.archetype) as Archetype | null;
+  return {
+    id: slide.getAttribute(opts.slideIdAttr ?? CHA.slide) || `slide-${index}`,
+    index, width, height: len(slide.offsetHeight),
+    background: { color: cs.backgroundColor, image: cs.backgroundImage === "none" ? undefined : cs.backgroundImage },
+    elements,
+    context: archetype ? { archetype } : undefined,
+  };
+}
+
+/** Slides rendered under `root` (`[data-cha-slide]` roots by default), in document order. */
+export function extractDeck(root: ParentNode = document, opts: ExtractOptions = {}): Presentation {
+  const sel = opts.slideSelector ?? `[${CHA.slide}]`;
+  const roots = [...root.querySelectorAll<HTMLElement>(sel)];
+  if (root instanceof HTMLElement && root.matches(sel)) roots.unshift(root);
+  // ponytail: unrendered slides (display:none in a one-at-a-time viewer) have no geometry, so they are skipped.
+  return { id: "dom", slides: roots.flatMap((el, i) => (el.offsetWidth ? [extractSlide(el, i, opts)] : [])) };
+}
