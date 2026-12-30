@@ -47,10 +47,11 @@ function turn(cs: CSSStyleDeclaration): number {
 }
 
 /** el's own inline formatting context: text nodes, direct or inside inline descendants, and whether other boxes sit inside. */
-function ownRuns(el: Element, own = { runs: [] as Text[], text: "", mixed: false }) {
+function ownRuns(el: Element, own = { runs: [] as Text[], starts: [] as number[], text: "", mixed: false }) {
   for (const n of el.childNodes) {
     if (n.nodeType === 3) {
       own.runs.push(n as Text);
+      own.starts.push(own.text.length); // where the run sits in `text`
       own.text += n.textContent;
     } else if (n instanceof Element) {
       const { display } = getComputedStyle(n);
@@ -62,6 +63,46 @@ function ownRuns(el: Element, own = { runs: [] as Text[], text: "", mixed: false
     }
   }
   return own;
+}
+
+// ponytail: scripts that wrap between any two letters by design are never cut mid-word. Thai and kin wrap at
+// dictionary word boundaries this can't see, so they are skipped too.
+const WORD = /(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}])[\p{L}\p{N}])+/gu;
+
+/**
+ * Words a line break splits. A word is a run of letters, so a space, hyphen, soft hyphen or `<br>` (a "\n" in `text`)
+ * ends it, and a break there never counts. A word is split when its first and last letters sit on different lines.
+ * Lines follow text order, so only a word that ends on a new line needs its first letter read: about one rect read
+ * per word, and a per-letter scan only inside a split word to find where.
+ */
+function brokenWords({ runs, starts, text }: ReturnType<typeof ownRuns>, range: Range) {
+  const glyph = (k: number) => { // text[k]'s box; the letter that opens a line also gets an empty rect on the line before
+    let r = runs.length - 1;
+    while (starts[r] > k) r--;
+    range.setStart(runs[r], k - starts[r]);
+    range.setEnd(runs[r], k - starts[r] + 1);
+    const box = [...range.getClientRects()].at(-1);
+    return box?.width ? box : undefined;
+  };
+  const below = (a: DOMRect | undefined, b: DOMRect | undefined) => !!a && !!b && b.top - a.top > Math.min(a.height, b.height) / 2;
+  const found: { word: string; at: number }[] = [];
+  let lastEnd: DOMRect | undefined;
+  for (const { 0: word, index: from } of text.matchAll(WORD)) {
+    const end = glyph(from + word.length - 1);
+    const newLine = !lastEnd || below(lastEnd, end);
+    lastEnd = end ?? lastEnd;
+    if (word.length < 2 || !newLine || !below(glyph(from), end)) continue;
+    let prev = glyph(from);
+    for (let at = 1; at < word.length; at++) {
+      const box = glyph(from + at);
+      if (below(prev, box)) {
+        found.push({ word, at });
+        break;
+      }
+      prev = box ?? prev;
+    }
+  }
+  return found;
 }
 
 function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementType | null {
@@ -133,9 +174,12 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
           padding: top || right || bottom || left ? { top, right, bottom, left } : undefined,
         });
         // Measure only this block's own runs: a nested block or positioned box is its own element.
-        const { runs, text, mixed } = ownRuns(el);
+        const own = ownRuns(el);
+        const { runs, text, mixed } = own;
         const range = el.ownerDocument.createRange();
         const rects = runs.flatMap((t) => (range.selectNodeContents(t), [...range.getClientRects()]));
+        // One line box per rect row: a single-line block can't break a word, so it skips the per-char pass.
+        const multiline = rects.some((r) => Math.abs(r.top - rects[0].top) > r.height / 2);
         const extent = (from: "left" | "top", to: "right" | "bottom") =>
           rects.length ? Math.max(...rects.map((r) => r[to])) - Math.min(...rects.map((r) => r[from])) : 0;
         const first = rects[0];
@@ -150,6 +194,7 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
           // block-level text-only boxes get the adapter overflow verdict. The rest fall back to the measured runs.
           overflow: cs.display === "inline" || mixed ? undefined
             : el.scrollHeight - overhang > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+          brokenWords: multiline ? brokenWords(own, range) : [],
         };
       }
       const img = el.localName === "img" ? (el as HTMLImageElement) : null;

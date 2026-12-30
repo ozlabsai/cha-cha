@@ -51,6 +51,11 @@ export interface ElementContent {
   measured?: { width: number; height: number };
   /** Adapter-observed overflow (e.g. DOM scrollHeight > clientHeight). Trusted over estimates. */
   overflow?: boolean;
+  /**
+   * Words the renderer split across two lines with no hyphen, soft hyphen or line break at the split
+   * (e.g. "QUARTERL / Y"). `word.slice(0, at)` is the part left on the first line. Absent: not measured.
+   */
+  brokenWords?: { word: string; at: number }[];
   /** Intrinsic pixel size of a raster/vector asset. */
   intrinsic?: { width: number; height: number };
   src?: string;

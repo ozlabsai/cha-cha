@@ -179,6 +179,28 @@ try {
     return layouts.map((l, i) => `${l} → ${read[i]}`).join(", ");
   });
 
+  const narrow = (text, style = "") => `<h2 style="position:absolute;left:100px;top:100px;width:220px;margin:0;font:64px/72px Arial;${style}">${text}</h2>`;
+  await check("word-break: a narrow title cut mid-word is an error", async () => {
+    const { deck, result } = await lintHtml(slide(narrow("QUARTERLY REVIEW", "overflow-wrap:anywhere")));
+    const [title] = deck.slides[0].elements;
+    const [cut] = diags(result, "typography.word-break");
+    assert.ok(cut && cut.severity === "error" && cut.confidence === 1, JSON.stringify(cut));
+    // 64px Arial: "QUAR" is 185px wide and "QUART" 224px, past the 220px box.
+    assert.deepEqual(title.content.brokenWords[0], { word: "QUARTERLY", at: 4 }, JSON.stringify(title.content.brokenWords));
+    return cut.message;
+  });
+
+  await check("word-break: wraps at spaces, hyphens, soft hyphens and <br> are clean", async () => {
+    const { deck, result } = await lintHtml(slide([
+      narrow("A QUARTERLY REVIEW OF IT"), narrow("STATE-OF-THE-ART"), narrow("QUAR&shy;TERLYREVIEW"), narrow("QUAR<br>TERLY"),
+    ].join("")));
+    const texts = deck.slides[0].elements;
+    assert.ok(texts.every((e) => e.content.measured.height > 72), `every case wraps: ${texts.map((e) => e.content.measured.height)}`);
+    assert.deepEqual(texts.map((e) => e.content.brokenWords), [[], [], [], []]);
+    assert.deepEqual(diags(result, "typography.word-break"), []);
+    return `${texts.length} wrapped titles, brokenWords all [], rule ${result.runs.find((r) => r.ruleId === "typography.word-break").state}`;
+  });
+
   assert.deepEqual(failures, [], "review repro cases failed");
 } finally {
   await browser.close();

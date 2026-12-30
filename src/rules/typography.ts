@@ -111,4 +111,29 @@ const familyCount: Rule = {
   },
 };
 
-export const typographyRules: Rule[] = [scaleAdherence, minimumSize, familyCount];
+const wordBreak: Rule = {
+  id: "typography.word-break",
+  description: "A word is split across two lines mid-word.",
+  kind: "invariant",
+  defaultSeverity: "error",
+  scope: "slide",
+  detection: "deterministic",
+  check({ slide }) {
+    const all = textElements(slide!);
+    const measured = all.filter((e) => e.content?.brokenWords);
+    if (all.length && !measured.length) return "insufficient-data"; // no renderer saw the lines (e.g. plain JSON)
+    return measured.flatMap((e): Finding[] => {
+      const broken = e.content!.brokenWords!;
+      if (!broken.length) return [];
+      return [{
+        confidence: 1,
+        location: at(slide!.id, e),
+        message: broken.map((b) => `"${b.word}" is split mid-word across lines ("${b.word.slice(0, b.at)} / ${b.word.slice(b.at)}")`).join("; "),
+        explanation: "A word cut in two without a hyphen reads as a typo. Widen the box, shrink the text, or allow hyphenation.",
+        evidence: [{ type: "broken-words", observed: broken }],
+      }];
+    });
+  },
+};
+
+export const typographyRules: Rule[] = [scaleAdherence, minimumSize, familyCount, wordBreak];

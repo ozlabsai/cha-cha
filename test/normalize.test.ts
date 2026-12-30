@@ -10,7 +10,8 @@ import { InputError, normalize, normalizeConfig } from "../src/normalize.ts";
 const full = () => ({
   id: "a", type: "text", bounds: { x: 0, y: 0, width: 400, height: 100 }, zIndex: 3, rotation: 0,
   style: { fontSize: 40, fontWeight: 700, lineHeight: 1.2, letterSpacing: -0.5, opacity: 0.8, radius: 4, padding: { top: 1, right: 2, bottom: 3, left: 4 } },
-  content: { paragraphs: [{ text: "hi", level: 1 }], measured: { width: 120, height: 48 }, intrinsic: { width: 0, height: 0 } },
+  content: { paragraphs: [{ text: "hi", level: 1 }], measured: { width: 120, height: 48 }, intrinsic: { width: 0, height: 0 },
+    brokenWords: [{ word: "QUARTERLY", at: 8 }] },
 });
 const deckWith = (element: object) => ({ slides: [{ id: "s", width: 1920, height: 1080, elements: [element] }] });
 const throwsAt = (run: () => unknown, path: string) =>
@@ -56,6 +57,14 @@ test("measured and intrinsic need non-negative finite width and height", () => {
   rejects({ ...el, content: { ...el.content, measured: { width: 120, height: "48" } } }, "content.measured.height");
   rejects({ ...el, content: { ...el.content, measured: 48 } }, "content.measured");
   rejects({ ...el, content: { ...el.content, intrinsic: { width: -1, height: 10 } } }, "content.intrinsic.width");
+});
+
+test("brokenWords entries need a string word and a positive offset", () => {
+  const el = full();
+  rejects({ ...el, content: { ...el.content, brokenWords: "QUARTERLY" } }, "content.brokenWords");
+  rejects({ ...el, content: { ...el.content, brokenWords: [{ at: 8 }] } }, "content.brokenWords[0].word");
+  rejects({ ...el, content: { ...el.content, brokenWords: [{ word: "QUARTERLY", at: 0 }] } }, "content.brokenWords[0].at");
+  rejects({ ...el, content: { ...el.content, brokenWords: [{ word: "QUARTERLY", at: "8" }] } }, "content.brokenWords[0].at");
 });
 
 test("paragraph level must be finite", () => {
