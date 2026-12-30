@@ -222,9 +222,9 @@ export function ResultsSlide() {
   return (
     <section
       {...chaAttrs({ slide: "results", archetype: "standard-content" })}
-      style={{ position: "relative", width: 1920, height: 1080, background: "#ffffff" }}
+      style={{ position: "relative", width: 1920, height: 1080, background: "#ffffff", textWrap: "pretty" }}
     >
-      <h1 {...chaAttrs({ role: "title" })} style={{ position: "absolute", left: 120, top: 96, margin: 0, fontSize: 72 }}>
+      <h1 {...chaAttrs({ role: "title" })} style={{ position: "absolute", left: 120, top: 96, margin: 0, fontSize: 72, textWrap: "balance" }}>
         Quarterly results
       </h1>
       <p
@@ -259,6 +259,7 @@ How extraction works:
 - An element becomes an `image`, `vector`, `video`, or `table` by its tag (a `<canvas>` is an `image`). It becomes `text` when it holds its own text, an `image` when it has a `background-image`, and a `shape` when it paints a background color, border, or shadow. An unpainted element with `overflow: hidden` or `clip` becomes a `group`, because it still clips its children. Other elements that paint nothing are skipped unless they carry a `data-cha-*` attribute or match a `roles` selector.
 - A text element measures only its own words, including inline children such as `<b>`. A nested block is its own element.
 - `geometry.text-overflow` uses the DOM's own overflow result for block-level text, so those findings get confidence 1.
+- cha-cha expects slide text to set `text-wrap: pretty`, or `balance` on headings. The extractor reads it as `style.textWrap`, and `typography.text-wrap` warns on text that wraps greedily. `white-space: nowrap` text is skipped.
 - CSS rotation, from `transform` or `rotate`, carries onto the element and its descendants. Geometry rules skip rotated elements.
 - A slide with a background image or gradient has no single background color, so text placed directly on it gets no contrast verdict.
 - An `<img>` gets its natural size only with `object-fit: fill`. Other `object-fit` values keep the aspect ratio, so there is no distortion to report.

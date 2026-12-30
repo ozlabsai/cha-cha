@@ -105,6 +105,13 @@ function brokenWords({ runs, starts, text }: ReturnType<typeof ownRuns>, range: 
   return found;
 }
 
+/** Line breaking as authored. `text-wrap-style` (Chromium 130+, Safari 17.4+) first, then the older `text-wrap` longhand. */
+function textWrap(cs: CSSStyleDeclaration): ElementStyle["textWrap"] {
+  if (cs.getPropertyValue("text-wrap-mode") === "nowrap" || /^(nowrap|pre)$/.test(cs.whiteSpace)) return "nowrap";
+  const v = cs.getPropertyValue("text-wrap-style") || cs.getPropertyValue("text-wrap"); // "" where neither exists
+  return v ? ((v.match(/nowrap|balance|pretty|stable/)?.[0] ?? "wrap") as ElementStyle["textWrap"]) : undefined;
+}
+
 function kindOf(el: Element, cs: CSSStyleDeclaration, inText: boolean): ElementType | null {
   if (MEDIA[el.localName]) return MEDIA[el.localName];
   if (inText && cs.display === "inline") return null; // an inline run belongs to its text block
@@ -172,6 +179,7 @@ function extractSlide(slide: HTMLElement, index: number, opts: ExtractOptions): 
           color: cs.color,
           textAlign: flip ? (align === "left" ? "right" : "left") : align,
           padding: top || right || bottom || left ? { top, right, bottom, left } : undefined,
+          textWrap: textWrap(cs),
         });
         // Measure only this block's own runs: a nested block or positioned box is its own element.
         const own = ownRuns(el);
