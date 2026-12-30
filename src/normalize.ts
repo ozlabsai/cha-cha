@@ -65,6 +65,7 @@ const ELEMENT = obj({
     text: STRING,
     paragraphs: arrayOf(obj({ text: STRING, level: num() }, ["text"])),
     measured: SIZE, intrinsic: SIZE,
+    brokenWords: arrayOf(obj({ word: STRING, at: num(POSITIVE) }, ["word", "at"])),
   }),
 });
 const SLIDE = obj({ background: OBJECT, context: OBJECT });
