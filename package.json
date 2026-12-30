@@ -1,0 +1,27 @@
+{
+  "name": "cha-cha",
+  "version": "0.1.0",
+  "description": "cha-cha: context-aware design linter for presentations",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "cha-cha": "./bin/cha-cha.js"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test",
+    "bench": "node bench/bench.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

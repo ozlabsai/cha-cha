@@ -1,0 +1,20 @@
+{
+  "name": "cha-cha-react-deck",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "e2e": "vite build && playwright install chromium && node e2e.mjs"
+  },
+  "dependencies": {
+    "cha-cha": "file:../..",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
+    "vite": "^8.4.6"
+  }
+}
