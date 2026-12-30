@@ -63,3 +63,24 @@ test("word-break: fails on a measured split, passes on none, insufficient data w
   assert.deepEqual((await run({ brokenWords: [] })).states, ["pass"]);
   assert.deepEqual((await run({})).states, ["insufficient-data"]);
 });
+
+test("text-wrap: accepts pretty and balance, warns on greedy wrapping, skips what can't wrap", async () => {
+  const id = "typography.text-wrap";
+  const two = { content: { text: "Quarterly results" } };
+  const run = (textWrap?: string, p: object = two, config = {}) => lint(slide([text(textWrap ? { textWrap } : {}, p)]), id, config);
+  for (const ok of ["pretty", "balance"]) assert.deepEqual((await run(ok)).states, ["pass"], ok);
+  for (const bad of ["wrap", "stable"]) {
+    const { active } = await run(bad);
+    assert.equal(active.length, 1, bad);
+    assert.equal(active[0].severity, "warning");
+    assert.match(active[0].message, new RegExp(`text-wrap: ${bad}`));
+    assert.match(active[0].suggestions[0].description, /text-wrap: pretty/);
+  }
+  assert.match((await run("wrap", { ...two, role: "title" })).active[0].suggestions[0].description, /text-wrap: balance/);
+  assert.deepEqual((await run("wrap", {})).active, [], "one word");
+  assert.deepEqual((await run("nowrap")).active, []);
+  assert.deepEqual((await run("wrap", { ...two, role: "navigation" })).active, []);
+  assert.deepEqual((await run()).states, ["insufficient-data"]);
+  assert.equal((await run("balance", two, { rules: { [id]: ["warning", { accept: ["pretty"] }] } })).active.length, 1);
+  assert.deepEqual((await run("wrap", two, { rules: { [id]: ["warning", { accept: ["wrap"] }] } })).states, ["pass"]);
+});
