@@ -276,3 +276,12 @@ test("near-alignment: navigation (footers, page numbers) is skipped", async () =
   assert.equal((await lint(slide([...column([120, 120, 120]), nav()]), NA)).active.length, 1);
   assert.equal((await lint(slide([...column([120, 120, 120]), nav("navigation")]), NA)).active.length, 0);
 });
+
+// ---------- near-alignment: anchors the other element lacks ----------
+
+test("near-alignment: an image 4px off a text column is flagged; text lacking center/right anchors doesn't count as aligned", async () => {
+  const s = slide([...column([4, 4]), el({ type: "image", bounds: { x: 0, y: 500, width: 600, height: 100 } })]);
+  const { active } = await lint(s, NA);
+  assert.deepEqual(active.map((d) => d.location.elementIds), [[s.elements[2].id]]);
+  assert.equal(obs(active[0]).delta, 4);
+});

@@ -79,7 +79,7 @@ const nearAlignment: Rule = {
     for (const e of els) for (const axis of ["x", "y"] as const) {
       const mine = anchorOf.get(e)!;
       const edges = EDGES[axis].filter((k) => mine[k] !== undefined);
-      const exact = edges.map((k) => els.filter((o) => o !== e && le(Math.abs((anchorOf.get(o)![k] ?? Infinity) - mine[k]!), tol)));
+      const exact = edges.map((k) => els.filter((o) => { const v = anchorOf.get(o)![k]; return o !== e && v !== undefined && le(Math.abs(v - mine[k]!), tol); }));
       const ownGroup = [e, ...exact.reduce((a, b) => (b.length > a.length ? b : a), [])];
       const own = ownGroup.length;
 
