@@ -16,7 +16,10 @@ test("README rule table matches the rules in code", () => {
     const row = rows.get(r.id)!;
     assert.equal(row.kind, r.kind, r.id);
     assert.equal(row.severity, r.defaultSeverity, r.id);
-    for (const [k, v] of Object.entries(r.defaultOptions ?? {})) assert.ok(row.options.includes(`\`${k}: ${v}\``), `${r.id} ${k}: ${v}`);
+    for (const [k, v] of Object.entries(r.defaultOptions ?? {})) {
+      const shown = `\`${k}: ${Array.isArray(v) ? JSON.stringify(v) : v}\``;
+      assert.ok(row.options.includes(shown), `${r.id} ${shown}`);
+    }
     for (const a of r.excludedArchetypes ?? []) assert.ok(row.what.includes(`\`${a}\``), `${r.id} skips ${a}`);
   }
 });

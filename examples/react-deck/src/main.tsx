@@ -15,7 +15,7 @@ function Slide({ id, archetype, children }: { id: string; archetype: Archetype; 
   return (
     <section
       {...chaAttrs({ slide: id, archetype })}
-      style={{ position: "relative", width: W, height: H, overflow: "hidden", background: "#ffffff", color: "#111827", fontFamily: "Arial, sans-serif" }}
+      style={{ position: "relative", width: W, height: H, overflow: "hidden", background: "#ffffff", color: "#111827", fontFamily: "Arial, sans-serif", textWrap: "pretty" }}
     >
       {children}
     </section>
@@ -34,7 +34,7 @@ function Deck() {
   const slides = [
     // Defects: body text overflowing its fixed 120px height; grey-on-white body text.
     <Slide id="overflow" archetype="standard-content">
-      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 72, lineHeight: 1.2 }}>Quarterly results</h1>
+      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 72, lineHeight: 1.2, textWrap: "balance" }}>Quarterly results</h1>
       <p {...chaAttrs({ id: "overflow-box", role: "body" })} style={{ ...at(120, 260, 800, 120), fontSize: 40, lineHeight: 1.2 }}>
         Revenue grew twelve percent while operating costs stayed flat, so margins expanded in every region and the
         team expects the same trend to continue through next quarter.
@@ -45,7 +45,7 @@ function Deck() {
     </Slide>,
     // Defect: step 4 sits at left 124 while the title and steps 1 to 3 share left 120.
     <Slide id="alignment" archetype="process">
-      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 72, lineHeight: 1.2 }}>Four steps to launch</h1>
+      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 72, lineHeight: 1.2, textWrap: "balance" }}>Four steps to launch</h1>
       {[[120, "Plan the release scope"], [120, "Build and test"], [120, "Stage the rollout"], [124, "Ship and measure"]].map(
         ([left, text], i) => (
           <p key={i} {...chaAttrs({ id: `step-${i + 1}`, role: "body" })} style={{ ...at(left as number, 260 + i * 180, 600, 100), fontSize: 40, lineHeight: 1.2 }}>
@@ -56,7 +56,7 @@ function Deck() {
     </Slide>,
     // Clean. The tight 0.9 headline sits 8px above the subtitle: glyph boxes overhang, line boxes don't collide.
     <Slide id="clean" archetype="standard-content">
-      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 80, lineHeight: 0.9 }}>A clean slide</h1>
+      <h1 {...chaAttrs({ role: "title" })} style={{ ...at(120, 96, 1680), fontSize: 80, lineHeight: 0.9, textWrap: "balance" }}>A clean slide</h1>
       <p {...chaAttrs({ role: "subtitle" })} style={{ ...at(120, 176, 1680), fontSize: 40, color: "#4b5563" }}>Nothing here should trip an error</p>
       <div {...chaAttrs({ id: "card" })} style={{ ...at(120, 340, 800, 400), boxSizing: "border-box", padding: 48, borderRadius: 24, background: "#f3f4f6" }}>
         <p {...chaAttrs({ role: "body" })} style={{ margin: 0, fontSize: 36, lineHeight: 1.3 }}>

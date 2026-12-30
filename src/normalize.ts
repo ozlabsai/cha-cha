@@ -1,5 +1,5 @@
 // JSON adapter: validate untrusted input and fill defaults (spec §8.1, §8.2 "Structured JSON").
-import type { Config, ElementType, Presentation, Severity } from "./types.ts";
+import type { Config, ElementStyle, ElementType, Presentation, Severity } from "./types.ts";
 
 export class InputError extends Error {}
 
@@ -48,6 +48,7 @@ const ELEMENT_TYPES: Record<ElementType, true> = {
   text: true, shape: true, image: true, icon: true, line: true, connector: true, chart: true,
   table: true, diagram: true, video: true, group: true, vector: true,
 };
+const TEXT_WRAPS: Record<NonNullable<ElementStyle["textWrap"]>, true> = { wrap: true, nowrap: true, balance: true, pretty: true, stable: true };
 const SEVERITIES: Record<Severity | "off", true> = { error: true, warning: true, suggestion: true, info: true, off: true };
 
 const SIZE = obj({ width: num(NON_NEGATIVE), height: num(NON_NEGATIVE) }, ["width", "height"]);
@@ -58,7 +59,7 @@ const ELEMENT = obj({
   zIndex: num(), rotation: num(), metadata: OBJECT,
   style: obj({
     fontSize: num(POSITIVE), fontWeight: num(), lineHeight: num(), letterSpacing: num(),
-    opacity: num(UNIT), radius: num(),
+    opacity: num(UNIT), radius: num(), textWrap: oneOf(TEXT_WRAPS),
     padding: (v, path) => (typeof v === "number" ? num() : SIDES)(v, path),
   }),
   content: obj({

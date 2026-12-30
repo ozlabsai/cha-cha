@@ -201,6 +201,23 @@ try {
     return `${texts.length} wrapped titles, brokenWords all [], rule ${result.runs.find((r) => r.ruleId === "typography.word-break").state}`;
   });
 
+  await check("text-wrap: the sample deck sets pretty, balance on headings", async () => {
+    const wraps = new Set(deck.slides.flatMap((s) => s.elements.filter((e) => e.type === "text").map((e) => `${e.role}:${e.style.textWrap}`)));
+    assert.deepEqual(diags(result, "typography.text-wrap"), []);
+    assert.ok(result.runs.filter((r) => r.ruleId === "typography.text-wrap").every((r) => r.state === "pass"));
+    return [...wraps].join(", ");
+  });
+
+  await check("text-wrap: pretty passes, default wrapping warns, nowrap is skipped", async () => {
+    const p = (id, style) => `<p data-cha-id="${id}" style="width:600px;margin:0;${style}">Quarterly results by region</p>`;
+    const { deck, result } = await lintHtml(slide(p("pretty", "text-wrap:pretty") + p("greedy", "") + p("single-line", "white-space:nowrap")));
+    assert.deepEqual(deck.slides[0].elements.map((e) => e.style.textWrap), ["pretty", "wrap", "nowrap"]);
+    const found = diags(result, "typography.text-wrap");
+    assert.deepEqual(found.map((d) => d.location.elementIds), [["greedy"]]);
+    assert.equal(found[0].severity, "warning");
+    return `${found[0].message}; ${found[0].suggestions[0].description}`;
+  });
+
   assert.deepEqual(failures, [], "review repro cases failed");
 } finally {
   await browser.close();

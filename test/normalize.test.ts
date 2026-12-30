@@ -9,7 +9,8 @@ import { InputError, normalize, normalizeConfig } from "../src/normalize.ts";
 // One element that sets every numeric field the model has.
 const full = () => ({
   id: "a", type: "text", bounds: { x: 0, y: 0, width: 400, height: 100 }, zIndex: 3, rotation: 0,
-  style: { fontSize: 40, fontWeight: 700, lineHeight: 1.2, letterSpacing: -0.5, opacity: 0.8, radius: 4, padding: { top: 1, right: 2, bottom: 3, left: 4 } },
+  style: { fontSize: 40, fontWeight: 700, lineHeight: 1.2, letterSpacing: -0.5, opacity: 0.8, radius: 4, padding: { top: 1, right: 2, bottom: 3, left: 4 },
+    textWrap: "pretty" },
   content: { paragraphs: [{ text: "hi", level: 1 }], measured: { width: 120, height: 48 }, intrinsic: { width: 0, height: 0 },
     brokenWords: [{ word: "QUARTERLY", at: 8 }] },
 });
@@ -50,6 +51,13 @@ test("padding is a finite number or four finite sides", () => {
   const el = full();
   rejects({ ...el, style: { ...el.style, padding: "8px" } }, "style.padding");
   rejects({ ...el, style: { ...el.style, padding: { top: 1, right: 2, bottom: 3 } } }, "style.padding.left");
+});
+
+test("textWrap is one of the CSS wrap values", () => {
+  const el = full();
+  for (const textWrap of ["wrap", "nowrap", "balance", "stable"]) normalize(deckWith({ ...el, style: { ...el.style, textWrap } }));
+  rejects({ ...el, style: { ...el.style, textWrap: "auto" } }, "style.textWrap");
+  rejects({ ...el, style: { ...el.style, textWrap: true } }, "style.textWrap");
 });
 
 test("measured and intrinsic need non-negative finite width and height", () => {

@@ -136,4 +136,38 @@ const wordBreak: Rule = {
   },
 };
 
-export const typographyRules: Rule[] = [scaleAdherence, minimumSize, familyCount, wordBreak];
+const HEADINGS = new Set<SemanticRole>(["title", "subtitle", "headline", "display"]);
+
+const textWrap: Rule = {
+  id: "typography.text-wrap",
+  description: "Text wraps without a CSS text-wrap that avoids orphans and ragged lines.",
+  kind: "heuristic",
+  defaultSeverity: "warning",
+  scope: "slide",
+  detection: "deterministic",
+  defaultOptions: { accept: ["pretty", "balance"], minWords: 2 },
+  check({ slide, options }) {
+    const accept = options.accept as string[];
+    // Footers and page numbers sit on one line by design; one word has nowhere to wrap.
+    const wrapping = textElements(slide!).filter((e) =>
+      e.role !== "navigation" && e.style.textWrap !== "nowrap" && wordCount(textOf(e)) >= (options.minWords as number));
+    const observed = wrapping.filter((e) => e.style.textWrap);
+    if (wrapping.length && !observed.length) return "insufficient-data"; // no renderer reported CSS (e.g. plain JSON)
+    return observed.flatMap((e): Finding[] => {
+      const value = e.style.textWrap!;
+      if (accept.includes(value)) return [];
+      const want = e.role && HEADINGS.has(e.role) ? "balance" : "pretty";
+      return [{
+        confidence: 0.9,
+        location: at(slide!.id, e),
+        message: `${e.id} wraps with text-wrap: ${value}`,
+        explanation: "Greedy wrapping leaves a lone word on the last line and ragged line lengths. " +
+          "text-wrap: pretty avoids orphans in body text; balance evens out heading lines.",
+        evidence: [{ type: "text-wrap", observed: value, expected: accept }],
+        suggestions: [{ description: `Set text-wrap: ${want} on ${e.id}`, safety: "review", operations: [] }],
+      }];
+    });
+  },
+};
+
+export const typographyRules: Rule[] = [scaleAdherence, minimumSize, familyCount, wordBreak, textWrap];

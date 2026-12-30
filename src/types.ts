@@ -36,6 +36,8 @@ export interface ElementStyle {
   radius?: number;
   textAlign?: "left" | "center" | "right" | "justify";
   verticalAlign?: "top" | "middle" | "bottom";
+  /** CSS line breaking: `text-wrap-style`, or `nowrap` when the text never wraps. Absent: not observed. */
+  textWrap?: "wrap" | "nowrap" | "balance" | "pretty" | "stable";
   /** Inner text inset (px). Adapters fold PPTX insets / CSS padding in here. */
   padding?: number | { top: number; right: number; bottom: number; left: number };
   stroke?: string;

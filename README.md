@@ -116,7 +116,7 @@ Coordinates are pixels in the slide's own space, with the origin at the top left
 | `element.decorative` | Excludes the element from content rules. |
 | `element.visible`, `element.rotation` | Hidden or rotated elements are skipped. |
 | `element.locked` | `true` means fixes never move or resize this element. |
-| `element.style` | `fontSize`, `fontFamily`, `fontWeight`, `lineHeight` (a multiple of `fontSize`), `color`, `fill`, `opacity`, `padding`, `clip`, `stroke`, `textAlign`, `verticalAlign`, and `autoShrink` (skips the overflow check). |
+| `element.style` | `fontSize`, `fontFamily`, `fontWeight`, `lineHeight` (a multiple of `fontSize`), `color`, `fill`, `opacity`, `padding`, `clip`, `stroke`, `textAlign`, `verticalAlign`, `textWrap` (`wrap`, `nowrap`, `balance`, `pretty` or `stable`, for `typography.text-wrap`), and `autoShrink` (skips the overflow check). |
 | `element.content.text`, `content.paragraphs` | Text. Paragraphs carry `bullet` and `level` for the list rules. |
 | `element.content.overflow` | Overflow that your renderer observed. `geometry.text-overflow` trusts it first. |
 | `element.content.measured` | Rendered text size. Trusted next. Without either, cha-cha estimates the text size from font metrics, with lower confidence. |
@@ -222,9 +222,9 @@ export function ResultsSlide() {
   return (
     <section
       {...chaAttrs({ slide: "results", archetype: "standard-content" })}
-      style={{ position: "relative", width: 1920, height: 1080, background: "#ffffff" }}
+      style={{ position: "relative", width: 1920, height: 1080, background: "#ffffff", textWrap: "pretty" }}
     >
-      <h1 {...chaAttrs({ role: "title" })} style={{ position: "absolute", left: 120, top: 96, margin: 0, fontSize: 72 }}>
+      <h1 {...chaAttrs({ role: "title" })} style={{ position: "absolute", left: 120, top: 96, margin: 0, fontSize: 72, textWrap: "balance" }}>
         Quarterly results
       </h1>
       <p
@@ -259,6 +259,7 @@ How extraction works:
 - An element becomes an `image`, `vector`, `video`, or `table` by its tag (a `<canvas>` is an `image`). It becomes `text` when it holds its own text, an `image` when it has a `background-image`, and a `shape` when it paints a background color, border, or shadow. An unpainted element with `overflow: hidden` or `clip` becomes a `group`, because it still clips its children. Other elements that paint nothing are skipped unless they carry a `data-cha-*` attribute or match a `roles` selector.
 - A text element measures only its own words, including inline children such as `<b>`. A nested block is its own element.
 - `geometry.text-overflow` uses the DOM's own overflow result for block-level text, so those findings get confidence 1.
+- cha-cha expects slide text to set `text-wrap: pretty`, or `balance` on headings. The extractor reads it as `style.textWrap`, and `typography.text-wrap` warns on text that wraps greedily. `white-space: nowrap` text is skipped.
 - CSS rotation, from `transform` or `rotate`, carries onto the element and its descendants. Geometry rules skip rotated elements.
 - A slide with a background image or gradient has no single background color, so text placed directly on it gets no contrast verdict.
 - An `<img>` gets its natural size only with `object-fit: fill`. Other `object-fit` values keep the aspect ratio, so there is no distortion to report.
@@ -319,6 +320,7 @@ Kinds:
 | `layout.safe-margins` | heuristic | suggestion | Content is too close to the canvas edge. Text is judged by its glyphs. Skips `navigation` (footers and page numbers) and `manifesto` and `gallery` slides. | `horizontalRatio: 0.03`, `verticalRatio: 0.03` |
 | `layout.group-spacing` | heuristic | warning | A group's members sit farther apart than the group sits from its neighbors. | `ratio: 1.2`, `minDifference: 8` |
 | `typography.minimum-size` | heuristic | warning | Text is too small for its role and delivery. | `bodyPx: 28`, `secondaryPx: 24`, `captionPx: 18`, `sourcePx: 14` |
+| `typography.text-wrap` | heuristic | warning | Text of two or more words wraps without `text-wrap: pretty` or `balance`, so lines break greedily and can leave a lone word on the last line. Skips `nowrap` text and `navigation`. Needs `style.textWrap`, which the DOM extractor reads, so plain JSON decks get `insufficient-data`. | `accept: ["pretty","balance"]`, `minWords: 2` |
 | `typography.family-count` | heuristic | warning | Too many font families on one slide, or a family outside `designSystem.fontFamilies`. | `maxFamilies: 3` |
 | `cognition.word-density` | heuristic | warning | More words than the archetype's budget. Skipped for `financial-table` and `appendix`. | `maxWords`: the archetype budget, 60 by default |
 | `cognition.bullet-count` | heuristic | warning | A list has too many top-level bullets. | `maxBullets: 5` |
