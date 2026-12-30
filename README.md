@@ -121,6 +121,7 @@ Coordinates are pixels in the slide's own space, with the origin at the top left
 | `element.content.overflow` | Overflow that your renderer observed. `geometry.text-overflow` trusts it first. |
 | `element.content.measured` | Rendered text size. Trusted next. Without either, cha-cha estimates the text size from font metrics, with lower confidence. |
 | `element.content.intrinsic` | Natural size of an image. `geometry.distortion` needs it. |
+| `element.content.brokenWords` | Words your renderer split mid-word across lines, as `{ word, at }` with `word.slice(0, at)` on the first line. `[]` means measured and clean. `typography.word-break` needs it. |
 | `presentation.context.delivery` | `live-stage`, `screen-share` (the default), `self-read`, `print`, or `digital`. Scales the minimum font sizes and word budgets. |
 | `presentation.designSystem` | `colors`, `fontFamilies`, `typography` tokens with `fontSize`, and `spacing`. The design-contract rules compare against these. |
 
@@ -312,6 +313,7 @@ Kinds:
 | `geometry.overlap` | invariant | error | Content elements collide. Captions inside an image and members of one group are allowed. | `minArea: 100`, `minSide: 4`, `cardDepth: 8`, `epsilon: 1` |
 | `geometry.distortion` | invariant | error | An image is stretched away from its intrinsic aspect ratio. | `tolerance: 0.02` |
 | `color.text-contrast` | invariant | error | Insufficient foreground and background contrast, using WCAG ratios, against the layers under the text's glyphs. Opacity fades the text. Text over an image, a gradient, or a layer edge gets no verdict. | `normalText: 4.5`, `largeText: 3` |
+| `typography.word-break` | invariant | error | A word is split across two lines with no hyphen, soft hyphen or line break at the split, such as "QUARTERL / Y". Only an adapter that sees rendered lines (the DOM extractor) can tell, so plain JSON decks get `insufficient-data`. | none |
 | `geometry.near-alignment` | heuristic | warning | An element sits a few pixels off an alignment its neighbors share. Suggests a fix. Skips `navigation`, and doesn't relate nearby elements that sit in different painted panels. | `tolerance: 0.5`, `minOffset: 2`, `maxOffset: 8`, `proximity: 240` |
 | `geometry.tangency` | heuristic | warning | Two visible edges almost touch. A gap that repeats is treated as a gutter. | `abut: 0.5`, `maxGap: 12`, `gutterTolerance: 1`, `minCrossOverlap: 0.25` |
 | `layout.safe-margins` | heuristic | suggestion | Content is too close to the canvas edge. Text is judged by its glyphs. Skips `navigation` (footers and page numbers) and `manifesto` and `gallery` slides. | `horizontalRatio: 0.03`, `verticalRatio: 0.03` |

@@ -50,3 +50,16 @@ test("typography rules report insufficient data, not a pass, when no text carrie
     assert.deepEqual((await lint(mixed, id, { designSystem })).states, ["pass"], id);
   }
 });
+
+test("word-break: fails on a measured split, passes on none, insufficient data when unmeasured", async () => {
+  const id = "typography.word-break";
+  const run = (content: object) => lint(slide([text({}, { content: { text: "QUARTERLY REVIEW", ...content } })]), id);
+  const broken = await run({ brokenWords: [{ word: "QUARTERLY", at: 8 }] });
+  assert.equal(broken.active.length, 1);
+  assert.equal(broken.active[0].severity, "error");
+  assert.equal(broken.active[0].confidence, 1);
+  assert.match(broken.active[0].message, /"QUARTERLY".*"QUARTERL \/ Y"/);
+  assert.equal(broken.result.technicallyValid, false);
+  assert.deepEqual((await run({ brokenWords: [] })).states, ["pass"]);
+  assert.deepEqual((await run({})).states, ["insufficient-data"]);
+});
